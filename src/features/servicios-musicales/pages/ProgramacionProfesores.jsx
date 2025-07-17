@@ -1,10 +1,10 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { Box, Chip, Dialog, Typography, TextField, Button } from "@mui/material"
-import { Person as PersonIcon, AccessTime as TimeIcon, CheckCircle, Cancel } from "@mui/icons-material"
+import { Box, Chip, Dialog, Typography, TextField, Button, Grid, DialogContent, IconButton } from "@mui/material"
+import { Person as PersonIcon, AccessTime as TimeIcon, CheckCircle, Cancel, Close as CloseIcon } from "@mui/icons-material"
 import { GenericList } from "../../../shared/components/GenericList"
-import { DetailModal } from "../../../shared/components/DetailModal"
+
 import { ScheduleModal } from "../components/ScheduleModal"
 import { SuccessAlert } from "../../../shared/components/SuccessAlert"
 import { ConfirmationDialog } from "../../../shared/components/ConfirmationDialog"
@@ -163,13 +163,29 @@ const ProgramacionProfesores = () => {
               return null
             }
 
+            // Extraer información de horariosPorDia
+            const horariosPorDia = prog.horariosPorDia || []
+            const dias = horariosPorDia.map(h => h.dia)
+            
+            // Calcular rango de horarios para mostrar
+            let horaInicio = ""
+            let horaFin = ""
+            if (horariosPorDia.length > 0) {
+              const horas = horariosPorDia.flatMap(h => [h.horaInicio, h.horaFin]).filter(Boolean)
+              if (horas.length > 0) {
+                horaInicio = horas.reduce((min, hora) => hora < min ? hora : min)
+                horaFin = horas.reduce((max, hora) => hora > max ? hora : max)
+              }
+            }
+
             return {
               id: prog._id,
               profesor: prof.nombre,
               especialidad: prof.especialidad,
-              dias: prog.diasSeleccionados || [],
-              horaInicio: prog.horaInicio,
-              horaFin: prog.horaFin,
+              dias: dias,
+              horaInicio: horaInicio,
+              horaFin: horaFin,
+              horariosPorDia: horariosPorDia,
               estado: prog.estado || "activo",
               motivo: prog.motivo || "",
               color: prof.color,
@@ -286,92 +302,14 @@ const ProgramacionProfesores = () => {
     },
   ]
 
-  const detailFields = [
-    {
-      id: "profesor",
-      label: "Profesor",
-      render: (value, data) => (
-        <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-          <Box
-            sx={{
-              width: 12,
-              height: 12,
-              borderRadius: "50%",
-              bgcolor: data?.color || "#0455a2",
-            }}
-          />
-          <PersonIcon sx={{ color: data?.color || "#0455a2" }} />
-          <span>{value}</span>
-        </Box>
-      ),
-    },
-    { id: "especialidad", label: "Especialidad" },
-    {
-      id: "dias",
-      label: "Días Disponibles",
-      render: (dias) => (
-        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5 }}>
-          {dias?.map((d) => (
-            <Chip key={d} label={dayNames[d] || d} size="small" color="primary" />
-          ))}
-        </Box>
-      ),
-    },
-    {
-      id: "horaInicio",
-      label: "Hora de Inicio",
-      render: (v) => (
-        <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-          <TimeIcon sx={{ fontSize: 18 }} />
-          {v}
-        </Box>
-      ),
-    },
-    {
-      id: "horaFin",
-      label: "Hora de Fin",
-      render: (v) => (
-        <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-          <TimeIcon sx={{ fontSize: 18 }} />
-          {v}
-        </Box>
-      ),
-    },
-    {
-      id: "estado",
-      label: "Estado",
-      render: (v) =>
-        v === "activo" ? (
-          <Chip label="Activo" color="success" size="small" />
-        ) : (
-          <Chip label="Cancelado" color="error" size="small" />
-        ),
-    },
-    {
-      id: "motivo",
-      label: "Motivo/Observaciones",
-      render: (value) => value || "Sin observaciones",
-    },
-    {
-      id: "fechaCreacion",
-      label: "Fecha de Creación",
-      render: (value) => (value ? new Date(value).toLocaleDateString("es-ES") : "N/A"),
-    },
-    {
-      id: "fechaActualizacion",
-      label: "Última Actualización",
-      render: (value) => (value ? new Date(value).toLocaleDateString("es-ES") : "N/A"),
-    },
-  ]
+
 
   // Handlers
   const handleEdit = (row) => {
     setIsEditing(true)
     setEditScheduleData({
       profesorId: row.profesorId,
-      days: row.dias,
-      startTime: row.horaInicio,
-      endTime: row.horaFin,
+      horariosPorDia: row.horariosPorDia,
       eventId: row.id,
       estado: row.estado,
       motivo: row.motivo || "",
@@ -380,9 +318,20 @@ const ProgramacionProfesores = () => {
   }
 
   const handleCreate = () => {
+    console.log("Creando nueva programación - isEditing será false")
     setIsEditing(false)
-    setEditScheduleData(null)
+    setEditScheduleData({
+      profesorId: "",
+      horariosPorDia: [],
+      estado: "activo",
+      motivo: ""
+    })
     setScheduleModalOpen(true)
+    console.log("Profesores disponibles para selección:", profesoresSinProgramacion.map(p => ({
+      id: p.id,
+      nombre: p.nombre,
+      especialidad: p.especialidad
+    })))
   }
 
   const handleView = (row) => {
@@ -471,83 +420,18 @@ const ProgramacionProfesores = () => {
     }
   }
 
-  // Función para validar y limpiar los días - VERSIÓN MEJORADA
-  const validateAndCleanDays = (days) => {
-    console.log("=== FUNCIÓN validateAndCleanDays ===")
-    console.log("Días recibidos:", days)
-
-    // Crear un mapeo exacto de caracteres válidos
-    const validDayMapping = {
-      L: "L",
-      M: "M",
-      X: "X",
-      J: "J",
-      V: "V",
-      S: "S",
-      D: "D",
-    }
-
-    // Procesar cada día
-    const cleanedDays = days
-      .map((day, index) => {
-        console.log(`Procesando día ${index}:`, {
-          valor: day,
-          tipo: typeof day,
-          longitud: day?.length,
-          codigo: day?.charCodeAt ? day.charCodeAt(0) : "N/A",
-        })
-
-        // Convertir a string y limpiar
-        const dayStr = String(day).trim().toUpperCase()
-
-        // Verificar si es válido
-        if (validDayMapping[dayStr]) {
-          console.log(`✅ Día válido: ${dayStr}`)
-          return validDayMapping[dayStr]
-        } else {
-          console.log(`❌ Día inválido: ${dayStr}`)
-          return null
-        }
-      })
-      .filter((day) => day !== null)
-
-    // Remover duplicados
-    const uniqueDays = [...new Set(cleanedDays)]
-
-    console.log("Días finales:", uniqueDays)
-    console.log("Validación final:")
-    uniqueDays.forEach((day, index) => {
-      console.log(`  ${index}: "${day}" (código: ${day.charCodeAt(0)})`)
-    })
-
-    return uniqueDays
-  }
-
   const handleScheduleSubmit = async (data) => {
-    const { profesorId, days, startTime, endTime, motivo, estado } = data
+    const { profesorId, horariosPorDia, motivo, estado } = data
 
     console.log("=== INICIO handleScheduleSubmit ===")
     console.log("Datos recibidos del modal:", data)
-
-    // Validar y limpiar los días
-    const cleanedDays = validateAndCleanDays(days)
-
-    if (cleanedDays.length === 0) {
-      setAlert({
-        open: true,
-        message: "Debe seleccionar al menos un día válido",
-      })
-      return
-    }
 
     try {
       if (isEditing && editScheduleData) {
         // Actualizar programación existente
         const updateData = {
           profesor: profesorId,
-          diasSeleccionados: cleanedDays,
-          horaInicio: startTime,
-          horaFin: endTime,
+          horariosPorDia: horariosPorDia,
           estado: estado || "activo",
           motivo: motivo || "",
         }
@@ -562,9 +446,7 @@ const ProgramacionProfesores = () => {
               ? {
                   ...e,
                   profesor: profesorId,
-                  diasSeleccionados: cleanedDays,
-                  horaInicio: startTime,
-                  horaFin: endTime,
+                  horariosPorDia: horariosPorDia,
                   estado: estado || "activo",
                   motivo: motivo || "",
                 }
@@ -580,9 +462,7 @@ const ProgramacionProfesores = () => {
         // Crear nueva programación
         const newData = {
           profesor: profesorId,
-          diasSeleccionados: cleanedDays,
-          horaInicio: startTime,
-          horaFin: endTime,
+          horariosPorDia: horariosPorDia,
           estado: "activo",
           motivo: motivo || "",
         }
@@ -590,28 +470,6 @@ const ProgramacionProfesores = () => {
         console.log("=== DATOS FINALES PARA ENVÍO ===")
         console.log("Objeto completo:", newData)
         console.log("JSON stringificado:", JSON.stringify(newData, null, 2))
-        console.log("Análisis detallado:")
-        console.log("- profesor:", newData.profesor, "(tipo:", typeof newData.profesor, ")")
-        console.log(
-          "- diasSeleccionados:",
-          newData.diasSeleccionados,
-          "(tipo:",
-          typeof newData.diasSeleccionados,
-          ", longitud:",
-          newData.diasSeleccionados.length,
-          ")",
-        )
-        console.log("- horaInicio:", newData.horaInicio, "(tipo:", typeof newData.horaInicio, ")")
-        console.log("- horaFin:", newData.horaFin, "(tipo:", typeof newData.horaFin, ")")
-        console.log("- estado:", newData.estado, "(tipo:", typeof newData.estado, ")")
-
-        // Análisis específico de cada día
-        console.log("Análisis de cada día en diasSeleccionados:")
-        newData.diasSeleccionados.forEach((dia, index) => {
-          console.log(
-            `  [${index}]: "${dia}" (código: ${dia.charCodeAt(0)}, bytes: [${Array.from(new TextEncoder().encode(dia)).join(", ")}])`,
-          )
-        })
 
         const response = await axios.post("http://localhost:3000/api/programacion_de_profesores", newData)
 
@@ -621,9 +479,7 @@ const ProgramacionProfesores = () => {
         const newEvent = {
           _id: response.data._id,
           profesor: profesorId, // Usar el ID que enviamos
-          diasSeleccionados: cleanedDays,
-          horaInicio: startTime,
-          horaFin: endTime,
+          horariosPorDia: horariosPorDia,
           estado: "activo",
           motivo: motivo || "",
           createdAt: response.data.createdAt,
@@ -686,11 +542,24 @@ const ProgramacionProfesores = () => {
   }
 
   // Filtrar profesores sin programación activa para el modal de creación
-  const profesoresSinProgramacion = isEditing
-    ? profesores
-    : profesores.filter((profesor) => {
-        return !rows.some((row) => row.profesorId === profesor.id && row.estado === "activo")
-      })
+  const profesoresSinProgramacion = isEditing ? profesores : profesores.filter(profesor => {
+    // Si el profesor está seleccionado en el modal actual, lo mantenemos en la lista
+    if (editScheduleData?.profesorId === profesor.id) {
+      return true;
+    }
+    // Si no está seleccionado, verificamos que no tenga una programación activa
+    return !events.some(event => {
+      const eventProfesorId = String(event.profesor).trim()
+      return eventProfesorId === String(profesor.id).trim() && event.estado === "activo"
+    })
+  })
+
+  const handleCloseScheduleModal = () => {
+    setScheduleModalOpen(false)
+    setEditScheduleData(null)
+    setIsEditing(false)
+    // Reiniciar cualquier otro estado relacionado con el modal si es necesario
+  }
 
   const renderCancelDialog = () => (
     <Dialog
@@ -698,6 +567,13 @@ const ProgramacionProfesores = () => {
       onClose={() => setCancelDialogOpen(false)}
       maxWidth="sm"
       fullWidth
+      disableEscapeKeyDown
+      closeAfterTransition
+      slotProps={{
+        backdrop: {
+          onClick: () => {}
+        }
+      }}
       PaperProps={{
         sx: {
           borderRadius: "12px",
@@ -788,27 +664,157 @@ const ProgramacionProfesores = () => {
         onView={handleView}
       />
 
-      <DetailModal
-        title="Detalle de Programación"
-        data={selectedEvent}
-        fields={detailFields}
+      <Dialog
         open={detailModalOpen}
         onClose={() => setDetailModalOpen(false)}
-      />
+        maxWidth="md"
+        fullWidth
+        disableEscapeKeyDown
+        closeAfterTransition
+        slotProps={{
+          backdrop: {
+            onClick: () => {}
+          }
+        }}
+        PaperProps={{
+          sx: {
+            borderRadius: "12px",
+            boxShadow: "0 4px 20px rgba(0, 0, 0, 0.08)",
+            overflow: "hidden",
+          },
+        }}
+      >
+        <Box
+          sx={{
+            bgcolor: "#0455a2",
+            color: "white",
+            p: 2,
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+          }}
+        >
+          <Typography variant="h6" sx={{ fontWeight: 600 }}>
+            Detalle de Programación
+          </Typography>
+          <IconButton onClick={() => setDetailModalOpen(false)} sx={{ color: "white" }}>
+            <CloseIcon />
+          </IconButton>
+        </Box>
+
+        <DialogContent sx={{ p: 3 }}>
+          {selectedEvent && (
+            <Grid container spacing={3}>
+              {/* Información del profesor */}
+              <Grid item xs={12} md={6}>
+                <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 2 }}>
+                  <Box
+                    sx={{
+                      width: 12,
+                      height: 12,
+                      borderRadius: "50%",
+                      bgcolor: selectedEvent.color || "#0455a2",
+                    }}
+                  />
+                  <PersonIcon sx={{ color: selectedEvent.color || "#0455a2" }} />
+                  <Typography variant="h6" sx={{ fontWeight: 600 }}>
+                    {selectedEvent.profesor}
+                  </Typography>
+                </Box>
+                <Typography variant="body1" sx={{ mb: 1 }}>
+                  <strong>Especialidad:</strong> {selectedEvent.especialidad}
+                </Typography>
+                <Typography variant="body1" sx={{ mb: 1 }}>
+                  <strong>Estado:</strong>{" "}
+                  {selectedEvent.estado === "activo" ? (
+                    <Chip label="Activo" color="success" size="small" />
+                  ) : (
+                    <Chip label="Cancelado" color="error" size="small" />
+                  )}
+                </Typography>
+                <Typography variant="body1" sx={{ mb: 1 }}>
+                  <strong>Motivo/Observaciones:</strong> {selectedEvent.motivo || "Sin observaciones"}
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  <strong>Fecha de Creación:</strong> {selectedEvent.fechaCreacion ? new Date(selectedEvent.fechaCreacion).toLocaleDateString("es-ES") : "N/A"}
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  <strong>Última Actualización:</strong> {selectedEvent.fechaActualizacion ? new Date(selectedEvent.fechaActualizacion).toLocaleDateString("es-ES") : "N/A"}
+                </Typography>
+              </Grid>
+
+              {/* Horarios por día */}
+              <Grid item xs={12} md={6}>
+                <Typography variant="h6" sx={{ fontWeight: 600, mb: 2, color: "#0455a2" }}>
+                  Horarios Configurados
+                </Typography>
+                {selectedEvent.horariosPorDia && selectedEvent.horariosPorDia.length > 0 ? (
+                  <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
+                    {selectedEvent.horariosPorDia.map((horario, index) => (
+                      <Box key={index} sx={{ 
+                        p: 2, 
+                        border: "1px solid #e0e0e0", 
+                        borderRadius: 2,
+                        bgcolor: "#f8f9fa",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center"
+                      }}>
+                        <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                          <Chip 
+                            label={dayNames[horario.dia]} 
+                            size="small" 
+                            color="primary" 
+                            sx={{ fontWeight: 500, minWidth: "80px" }}
+                          />
+                        </Box>
+                        <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                          <TimeIcon sx={{ fontSize: 16, color: "text.secondary" }} />
+                          <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                            {horario.horaInicio} - {horario.horaFin}
+                          </Typography>
+                        </Box>
+                      </Box>
+                    ))}
+                  </Box>
+                ) : (
+                  <Typography color="text.secondary">
+                    No hay horarios configurados
+                  </Typography>
+                )}
+              </Grid>
+            </Grid>
+          )}
+        </DialogContent>
+
+        <Box sx={{ p: 2, display: "flex", justifyContent: "flex-end", bgcolor: "#f9f9f9" }}>
+          <Button
+            onClick={() => setDetailModalOpen(false)}
+            variant="contained"
+            disableElevation
+            sx={{
+              backgroundColor: "#0455a2",
+              borderRadius: "8px",
+              textTransform: "none",
+              fontWeight: 500,
+              px: 3,
+              "&:hover": {
+                backgroundColor: "#033b70",
+              },
+            }}
+          >
+            Cerrar
+          </Button>
+        </Box>
+      </Dialog>
 
       <ScheduleModal
         isOpen={scheduleModalOpen}
-        onClose={() => {
-          setScheduleModalOpen(false)
-          setEditScheduleData(null)
-          setIsEditing(false)
-        }}
+        onClose={handleCloseScheduleModal}
         onSubmit={handleScheduleSubmit}
         profesores={profesoresSinProgramacion}
         defaultProfesorId={editScheduleData?.profesorId}
-        defaultDays={editScheduleData?.days}
-        defaultStartTime={editScheduleData?.startTime}
-        defaultEndTime={editScheduleData?.endTime}
+        defaultHorariosPorDia={editScheduleData?.horariosPorDia}
         defaultMotivo={editScheduleData?.motivo}
         defaultEstado={editScheduleData?.estado}
         isEditing={isEditing}
@@ -822,6 +828,13 @@ const ProgramacionProfesores = () => {
         onClose={() => setConfirmDialogOpen(false)}
         confirmButtonColor="#f44336"
         confirmButtonText="Eliminar"
+        disableEscapeKeyDown
+        closeAfterTransition
+        slotProps={{
+          backdrop: {
+            onClick: () => {}
+          }
+        }}
       />
 
       {renderCancelDialog()}

@@ -189,7 +189,9 @@ export const router = createBrowserRouter([
             path: 'venta-matriculas',
             element: (
               <ProtectedRoute requiredPermissions={['venta-servicios-venta-matriculas']}>
-                <VentaMatriculas />
+                <AlertVentasProvider>
+                  <VentaMatriculas />
+                </AlertVentasProvider>
               </ProtectedRoute>
             )
           },

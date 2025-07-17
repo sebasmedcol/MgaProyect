@@ -28,6 +28,10 @@ import {
   Divider,
   CircularProgress,
   Skeleton,
+  List,
+  ListItem,
+  ListItemIcon,
+  ListItemText,
 } from "@mui/material"
 import {
   Close as CloseIcon,
@@ -36,8 +40,12 @@ import {
   Schedule as ScheduleIcon,
   Group as GroupIcon,
   Remove as RemoveIcon,
+  School as SchoolIcon,
 } from "@mui/icons-material"
 import axios from "axios"
+import DeleteIcon from "@mui/icons-material/Delete";
+import { useContext } from "react";
+import { ThemeContext } from "../../../shared/contexts/ThemeContext";
 
 // Días de la semana INCLUYENDO DOMINGO
 const diasSemana = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
@@ -51,26 +59,15 @@ const diasCodigo = {
   Domingo: "D",
 }
 
-// Horarios expandidos (6 AM a 11 PM)
-const defaultTimeSlots = [
-  "06:00-07:00",
-  "07:00-08:00",
-  "08:00-09:00",
-  "09:00-10:00",
-  "10:00-11:00",
-  "11:00-12:00",
-  "12:00-13:00",
-  "13:00-14:00",
-  "14:00-15:00",
-  "15:00-16:00",
-  "16:00-17:00",
-  "17:00-18:00",
-  "18:00-19:00",
-  "19:00-20:00",
-  "20:00-21:00",
-  "21:00-22:00",
-  "22:00-23:00",
-]
+const codigoDias = {
+  L: "Lunes",
+  M: "Martes",
+  X: "Miércoles",
+  J: "Jueves",
+  V: "Viernes",
+  S: "Sábado",
+  D: "Domingo",
+}
 
 // Estilos mejorados para scroll
 const scrollbarStyles = {
@@ -93,22 +90,65 @@ const scrollbarStyles = {
   scrollbarColor: "#0455a2 #f1f3f4",
 }
 
-export const ClassSchedulerModal = ({ isOpen, onClose, onSubmit }) => {
+export const ClassSchedulerModal = ({ isOpen, onClose, onSubmit, editMode = false, claseAEditar = null, aulas: aulasProp = null }) => {
   const [profesores, setProfesores] = useState([])
   const [profesorSeleccionado, setProfesorSeleccionado] = useState("")
   const [programacionProfesor, setProgramacionProfesor] = useState(null)
   const [horariosDisponibles, setHorariosDisponibles] = useState([])
   const [selectedSlot, setSelectedSlot] = useState(null)
   const [beneficiarios, setBeneficiarios] = useState([])
-  const [beneficiarioPrincipal, setBeneficiarioPrincipal] = useState(null)
-  const [beneficiariosAdicionales, setBeneficiariosAdicionales] = useState([])
+  const [beneficiariosSeleccionados, setBeneficiariosSeleccionados] = useState([])
   const [especialidadSeleccionada, setEspecialidadSeleccionada] = useState("")
   const [observaciones, setObservaciones] = useState("")
   const [loadingHorarios, setLoadingHorarios] = useState(false)
   const [clasesExistentes, setClasesExistentes] = useState([])
+  const [aulas, setAulas] = useState([])
+  const [aulaSeleccionada, setAulaSeleccionada] = useState("")
 
   const theme = useTheme()
+  const { darkMode } = useContext(ThemeContext);
   const isMobile = useMediaQuery(theme.breakpoints.down("md"))
+
+  // Actualizar estilos del scrollbar
+  const scrollbarStyles = {
+    "&::-webkit-scrollbar": {
+      width: "8px",
+      height: "8px",
+    },
+    "&::-webkit-scrollbar-track": {
+      background: darkMode ? alpha(theme.palette.background.paper, 0.15) : theme.palette.grey[100],
+      borderRadius: "4px",
+    },
+    "&::-webkit-scrollbar-thumb": {
+      background: theme.palette.primary.main,
+      borderRadius: "4px",
+      "&:hover": {
+        background: theme.palette.primary.dark,
+      },
+    },
+    scrollbarWidth: "thin",
+    scrollbarColor: `${theme.palette.primary.main} ${darkMode ? alpha(theme.palette.background.paper, 0.15) : theme.palette.grey[100]}`,
+  };
+
+  // ✅ ACTUALIZADO: Usar aulas de prop si están disponibles, sino cargarlas
+  useEffect(() => {
+    if (aulasProp) {
+      // Usar aulas pasadas como prop
+      setAulas(aulasProp)
+    } else {
+      // Cargar aulas si no se pasan como prop
+      const fetchAulas = async () => {
+        try {
+          const response = await axios.get("http://localhost:3000/api/aulas")
+          // ✅ ACTUALIZADO: Incluir aulas activas y disponibles
+          setAulas(response.data.filter((a) => a.estado === "Activo" || a.estado === "Disponible"))
+        } catch (error) {
+          console.error("Error al cargar aulas:", error)
+        }
+      }
+      if (isOpen) fetchAulas()
+    }
+  }, [isOpen, aulasProp])
 
   // Cargar profesores con programación activa
   useEffect(() => {
@@ -116,22 +156,22 @@ export const ClassSchedulerModal = ({ isOpen, onClose, onSubmit }) => {
       try {
         const response = await axios.get("http://localhost:3000/api/programacion_de_profesores")
         const profesoresActivos = response.data
-          .filter((prog) => prog.estado === "activo")
+          .filter((prog) => prog.estado === "activo" && prog.horariosPorDia && prog.horariosPorDia.length > 0)
           .map((prog) => ({
-            id: prog.profesor._id || prog.profesor,
-            nombre: prog.profesor.nombres ? `${prog.profesor.nombres} ${prog.profesor.apellidos}` : prog.profesor,
-            especialidades: prog.profesor.especialidades || [],
-            color: prog.profesor.color || "#0455a2",
+            id: prog.profesor?._id || prog.profesor,
+            nombre: prog.profesor?.nombres 
+              ? `${prog.profesor.nombres} ${prog.profesor.apellidos}` 
+              : typeof prog.profesor === 'string' ? prog.profesor : 'Profesor sin nombre',
+            especialidades: prog.profesor?.especialidades || [],
+            color: prog.profesor?.color || "#0455a2",
             programacionId: prog._id,
-            diasSeleccionados: prog.diasSeleccionados || [],
-            horaInicio: prog.horaInicio,
-            horaFin: prog.horaFin,
+            horariosPorDia: prog.horariosPorDia || [],
           }))
 
-        console.log("Profesores cargados:", profesoresActivos)
+        console.log("✅ Profesores con horarios por día cargados:", profesoresActivos)
         setProfesores(profesoresActivos)
       } catch (error) {
-        console.error("Error al cargar profesores:", error)
+        console.error("❌ Error al cargar profesores:", error)
       }
     }
 
@@ -144,37 +184,49 @@ export const ClassSchedulerModal = ({ isOpen, onClose, onSubmit }) => {
   useEffect(() => {
     const fetchBeneficiarios = async () => {
       try {
-        const response = await axios.get("http://localhost:3000/api/ventas")
+        console.log("🔄 Iniciando carga de beneficiarios...");
+        const response = await axios.get("http://localhost:3000/api/ventas?populate=true");
+        console.log("📦 Datos recibidos:", response.data);
+        
         const beneficiariosActivos = response.data
-          .filter(
-            (venta) =>
-              venta.estado === "vigente" &&
-              venta.tipo === "curso" && // SOLO ventas tipo curso
-              venta.beneficiarioId,
-          )
+          .filter((venta) => {
+            const isValid = venta.tipo === "curso" && venta.beneficiarioId;
+            if (!isValid) {
+              console.log("❌ Venta descartada - no es curso o sin beneficiario:", venta.codigoVenta);
+              return false;
+            }
+            return true;
+          })
           .map((venta) => ({
-            id: venta._id,
-            nombre: `${venta.beneficiarioId.nombre} ${venta.beneficiarioId.apellido}`,
-            especialidad: venta.cursoId?.nombre || "General",
+            _id: venta._id,
+            beneficiarioId: {
+              _id: venta.beneficiarioId._id,
+              nombre: venta.beneficiarioId.nombre || 'Sin nombre',
+              apellido: venta.beneficiarioId.apellido || 'Sin apellido',
+            },
             codigoVenta: venta.codigoVenta,
             tipo: venta.tipo,
-            numeroClases: venta.numero_de_clases,
+            numero_de_clases: venta.numero_de_clases,
             ciclo: venta.ciclo,
-          }))
+            cursoId: venta.cursoId,
+            estado: venta.estado
+          }));
 
-        console.log("Beneficiarios de cursos cargados:", beneficiariosActivos)
-        setBeneficiarios(beneficiariosActivos)
+        console.log("✅ Beneficiarios procesados:", beneficiariosActivos.length);
+        console.log("📋 Detalle beneficiarios:", beneficiariosActivos);
+        setBeneficiarios(beneficiariosActivos);
       } catch (error) {
-        console.error("Error al cargar beneficiarios:", error)
+        console.error("❌ Error al cargar beneficiarios:", error);
+        setBeneficiarios([]);
       }
-    }
+    };
 
     if (isOpen) {
-      fetchBeneficiarios()
+      fetchBeneficiarios();
     }
-  }, [isOpen])
+  }, [isOpen]);
 
-  // Cargar todas las clases existentes una sola vez
+  // Cargar todas las clases existentes
   useEffect(() => {
     const fetchClasesExistentes = async () => {
       if (!isOpen) return
@@ -193,7 +245,202 @@ export const ClassSchedulerModal = ({ isOpen, onClose, onSubmit }) => {
     fetchClasesExistentes()
   }, [isOpen])
 
-  // Cargar horarios disponibles del profesor seleccionado
+  // En modo edición, inicializar datos
+  useEffect(() => {
+    if (editMode && claseAEditar && beneficiarios.length && profesores.length) {
+      // Buscar el profesor y la programación
+      const profId = claseAEditar.original?.programacionProfesor?.profesor?._id || claseAEditar.original?.programacionProfesor?.profesor;
+      setProfesorSeleccionado(profId);
+
+      // Buscar la programación del profesor
+      const prog = profesores.find(p => p.id === profId);
+      setProgramacionProfesor(prog);
+
+      setEspecialidadSeleccionada(claseAEditar.especialidad);
+
+      // Mapear los beneficiarios a objetos completos de venta (aceptar tanto IDs como objetos)
+      const beneficiariosCompletos = (claseAEditar.original?.beneficiarios || []).map(benef => {
+        if (benef && typeof benef === 'object' && benef._id) return benef;
+        return beneficiarios.find(v => v._id === benef) || null;
+      }).filter(Boolean);
+
+      setBeneficiariosSeleccionados(beneficiariosCompletos);
+
+      setObservaciones(claseAEditar.observaciones || "");
+      setSelectedSlot({
+        dia: claseAEditar.diaCodigo,
+        horaInicio: claseAEditar.horaInicio,
+        horaFin: claseAEditar.horaFin,
+      });
+      setAulaSeleccionada(claseAEditar.original?.aula?._id || "");
+    } else if (!isOpen) {
+      setEspecialidadSeleccionada("");
+      setBeneficiariosSeleccionados([]);
+      setObservaciones("");
+      setSelectedSlot(null);
+      setAulaSeleccionada("");
+      setProfesorSeleccionado("");
+      setProgramacionProfesor(null);
+    }
+  }, [editMode, claseAEditar, isOpen, beneficiarios, profesores]);
+
+  // Reset form when modal opens
+  useEffect(() => {
+    if (isOpen) {
+      setProfesorSeleccionado("")
+      setProgramacionProfesor(null)
+      setHorariosDisponibles([])
+      setSelectedSlot(null)
+      setBeneficiariosSeleccionados([])
+      setEspecialidadSeleccionada("")
+      setObservaciones("")
+      setAulaSeleccionada("")
+    }
+  }, [isOpen])
+
+  // Actualizar especialidad al cambiar profesor
+  useEffect(() => {
+    if (!editMode && profesorSeleccionado) {
+      // No precargar especialidad, solo limpiar
+      setEspecialidadSeleccionada("");
+      setBeneficiariosSeleccionados([]);
+      setObservaciones("");
+      setAulaSeleccionada("");
+      setSelectedSlot(null);
+    }
+  }, [profesorSeleccionado, editMode, profesores]);
+
+  // ✅ NUEVA FUNCIÓN: Generar horarios disponibles usando horariosPorDia
+  const generarHorariosDisponiblesPorDia = (horariosPorDia, profesorId) => {
+    console.log("🔧 === GENERANDO HORARIOS POR DÍA ===")
+    console.log("📊 horariosPorDia recibidos:", horariosPorDia)
+    console.log("👨‍🏫 Profesor ID:", profesorId)
+
+    const horarios = []
+
+    const convertirAMinutos = (hora) => {
+      const [h, m] = hora.split(":").map(Number)
+      return h * 60 + m
+    }
+
+    const convertirAHora = (minutos) => {
+      const h = Math.floor(minutos / 60)
+      const m = minutos % 60
+      return `${h.toString().padStart(2, "0")}:${m.toString().padStart(2, "0")}`
+    }
+
+    // ✅ ACTUALIZADO: Analizar TODAS las clases existentes, pero solo marcar como ocupadas las que no están ejecutadas
+    const todasLasClases = clasesExistentes.filter(
+      (clase) => clase.estado !== undefined && clase.estado !== "reprogramada"
+    )
+
+    // Obtener ids de profesores y aulas ocupados en cada slot
+    const ocupacionPorSlot = {}
+    todasLasClases.forEach((clase) => {
+      const key = `${clase.dia}-${clase.horaInicio}-${clase.horaFin}`
+      if (!ocupacionPorSlot[key]) ocupacionPorSlot[key] = { profesores: new Set(), aulas: new Set() }
+      // ✅ ACTUALIZADO: Solo marcar como ocupado si la clase está programada o cancelada (NO ejecutada)
+      if (clase.estado === "programada" || clase.estado === "cancelada") {
+        if (clase.programacionProfesor && clase.programacionProfesor.profesor) {
+          const profId = typeof clase.programacionProfesor.profesor === "object" ? clase.programacionProfesor.profesor._id : clase.programacionProfesor.profesor
+          ocupacionPorSlot[key].profesores.add(String(profId))
+        }
+        if (clase.aula) {
+          ocupacionPorSlot[key].aulas.add(String(clase.aula._id || clase.aula))
+        }
+      }
+      // ✅ NUEVO: Las clases con estado "ejecutada" NO marcan el aula como ocupada
+      // Esto permite que el aula esté disponible para nuevas programaciones
+    })
+
+    // PROCESAR CADA DÍA CON SU HORARIO ESPECÍFICO
+    horariosPorDia.forEach((horarioDia) => {
+      const { dia, horaInicio, horaFin } = horarioDia
+      const diaNombre = codigoDias[dia]
+      const inicioMinutos = convertirAMinutos(horaInicio)
+      const finMinutos = convertirAMinutos(horaFin)
+      for (let minutos = inicioMinutos; minutos < finMinutos; minutos += 60) {
+        const horaInicioSlot = convertirAHora(minutos)
+        const horaFinSlot = convertirAHora(minutos + 60)
+        if (minutos + 60 <= finMinutos) {
+          const key = `${dia}-${horaInicioSlot}-${horaFinSlot}`
+          const ocupacion = ocupacionPorSlot[key] || { profesores: new Set(), aulas: new Set() }
+          // Buscar si el profesor tiene clase cancelada en este slot
+          const claseCancelada = todasLasClases.find(
+            (clase) =>
+              clase.dia === dia &&
+              clase.horaInicio === horaInicioSlot &&
+              clase.horaFin === horaFinSlot &&
+              clase.estado === "cancelada" &&
+              clase.programacionProfesor &&
+              ((typeof clase.programacionProfesor.profesor === "object"
+                ? clase.programacionProfesor.profesor._id
+                : clase.programacionProfesor.profesor) === String(profesorId))
+          )
+          // Solo desactivar si el profesor actual ya tiene clase activa en ese slot
+          const profesorOcupado = ocupacion.profesores.has(String(profesorId))
+          // Si hay profesores y aulas disponibles, el slot está disponible
+          const hayAulasDisponibles = aulas.some(aula => !ocupacion.aulas.has(String(aula._id)))
+          const hayProfesoresDisponibles = profesores.some(p => !ocupacion.profesores.has(String(p.id)))
+          let disponible = !profesorOcupado && hayAulasDisponibles && hayProfesoresDisponibles
+          let tipoOcupacion = disponible ? "disponible" : "ocupado"
+          let ocupadoPor = profesorOcupado ? "Profesor ya asignado en este horario" : (!hayAulasDisponibles ? "Sin aulas disponibles" : (!hayProfesoresDisponibles ? "Sin profesores disponibles" : null))
+          let esReprogramable = false
+          let claseId = null
+          if (claseCancelada) {
+            disponible = true
+            tipoOcupacion = "reprogramable"
+            ocupadoPor = `Clase cancelada: ${claseCancelada.cursoId?.nombre || "Sin especialidad"}`
+            esReprogramable = true
+            claseId = claseCancelada._id
+          }
+          horarios.push({
+            dia: dia,
+            diaNombre: diaNombre,
+            horaInicio: horaInicioSlot,
+            horaFin: horaFinSlot,
+            disponible,
+            tipoOcupacion,
+            ocupadoPor,
+            esReprogramable,
+            claseId,
+          })
+        }
+      }
+    })
+
+    console.log("🎯 === RESUMEN FINAL ===")
+    console.log(`📈 Total horarios generados: ${horarios.length}`)
+    console.log(`✅ Horarios disponibles: ${horarios.filter((h) => h.disponible).length}`)
+    console.log(`❌ Horarios ocupados: ${horarios.filter((h) => !h.disponible).length}`)
+
+    return horarios
+  }
+
+  // ✅ NUEVA FUNCIÓN: Manejar reprogramación de clase cancelada
+  const handleReprogramarClase = async (claseId, dia, horaInicio, horaFin) => {
+    try {
+      console.log("🔄 Reprogramando clase:", claseId)
+
+      // Cambiar el estado de la clase a "reprogramada" en lugar de eliminar
+      await axios.patch(`http://localhost:3000/api/programacion_de_clases/${claseId}/estado`, {
+        estado: "reprogramada",
+      })
+
+      // Recargar las clases existentes para actualizar la vista
+      const response = await axios.get("http://localhost:3000/api/programacion_de_clases")
+      setClasesExistentes(response.data)
+
+      // Automáticamente seleccionar el slot liberado
+      setSelectedSlot({ dia, horaInicio, horaFin })
+
+      console.log("✅ Clase marcada como reprogramada y slot seleccionado automáticamente")
+    } catch (error) {
+      console.error("❌ Error al reprogramar clase:", error)
+    }
+  }
+
+  // ✅ ACTUALIZAR: Cargar horarios disponibles del profesor seleccionado
   useEffect(() => {
     const fetchHorariosDisponibles = async () => {
       if (!profesorSeleccionado) {
@@ -217,30 +464,25 @@ export const ClassSchedulerModal = ({ isOpen, onClose, onSubmit }) => {
 
         console.log("👨‍🏫 Datos del profesor encontrado:", profesorData)
 
-        // Crear objeto de programación del profesor
+        // Crear objeto de programación del profesor con validaciones
         const programacionProfesorData = {
           _id: profesorData.programacionId,
           profesor: {
             _id: profesorData.id,
-            nombres: profesorData.nombre.split(" ")[0],
-            apellidos: profesorData.nombre.split(" ").slice(1).join(" "),
-            especialidades: profesorData.especialidades,
-            color: profesorData.color,
+            nombres: profesorData.nombre.split(" ")[0] || '',
+            apellidos: profesorData.nombre.split(" ").slice(1).join(" ") || '',
+            especialidades: profesorData.especialidades || [],
+            color: profesorData.color || "#0455a2",
           },
-          horaInicio: profesorData.horaInicio || "08:00",
-          horaFin: profesorData.horaFin || "18:00",
-          diasSeleccionados: profesorData.diasSeleccionados || ["L", "M", "X", "J", "V", "S", "D"],
+          horariosPorDia: profesorData.horariosPorDia || [], 
         }
 
         console.log("📋 Programación del profesor:", programacionProfesorData)
 
-        // Generar horarios disponibles usando la función mejorada
-        const horarios = generarHorariosDisponibles(
-          programacionProfesorData.horaInicio,
-          programacionProfesorData.horaFin,
-          programacionProfesorData.diasSeleccionados,
-          profesorSeleccionado,
-        )
+        // ✅ USAR LA NUEVA FUNCIÓN con validación
+        const horarios = profesorData.horariosPorDia 
+          ? generarHorariosDisponiblesPorDia(profesorData.horariosPorDia, profesorSeleccionado)
+          : []
 
         setProgramacionProfesor(programacionProfesorData)
         setHorariosDisponibles(horarios)
@@ -258,136 +500,18 @@ export const ClassSchedulerModal = ({ isOpen, onClose, onSubmit }) => {
     fetchHorariosDisponibles()
   }, [profesorSeleccionado, profesores, clasesExistentes])
 
-  // Función mejorada para generar horarios disponibles
-  const generarHorariosDisponibles = (horaInicio, horaFin, dias, profesorId) => {
-    console.log("🔧 === INICIO generarHorariosDisponibles ===")
-    console.log("📊 Parámetros:", { horaInicio, horaFin, dias, profesorId })
-    console.log("📚 Total clases existentes:", clasesExistentes.length)
-
-    const horarios = []
-
-    const convertirAMinutos = (hora) => {
-      const [h, m] = hora.split(":").map(Number)
-      return h * 60 + m
-    }
-
-    const convertirAHora = (minutos) => {
-      const h = Math.floor(minutos / 60)
-      const m = minutos % 60
-      return `${h.toString().padStart(2, "0")}:${m.toString().padStart(2, "0")}`
-    }
-
-    const inicioMinutos = convertirAMinutos(horaInicio)
-    const finMinutos = convertirAMinutos(horaFin)
-
-    const diasMap = {
-      L: "Lunes",
-      M: "Martes",
-      X: "Miércoles",
-      J: "Jueves",
-      V: "Viernes",
-      S: "Sábado",
-      D: "Domingo",
-    }
-
-    // Filtrar clases del profesor actual que no estén canceladas
-    const clasesDelProfesor = clasesExistentes.filter((clase) => {
-      // Verificar múltiples formas de identificar al profesor
-      const profesorClase = clase.programacionProfesor?.profesor
-      let esDelProfesor = false
-
-      if (profesorClase) {
-        // Si profesor es un objeto con _id
-        if (typeof profesorClase === "object" && profesorClase._id) {
-          esDelProfesor = String(profesorClase._id) === String(profesorId)
-        }
-        // Si profesor es directamente un string/ObjectId
-        else if (typeof profesorClase === "string") {
-          esDelProfesor = String(profesorClase) === String(profesorId)
-        }
-      }
-
-      // También verificar por programacionProfesor._id
-      if (!esDelProfesor && clase.programacionProfesor?._id) {
-        // Buscar en profesores si la programación corresponde al profesor seleccionado
-        const profesorEncontrado = profesores.find((p) => p.programacionId === String(clase.programacionProfesor._id))
-        esDelProfesor = profesorEncontrado?.id === String(profesorId)
-      }
-
-      const noEsCancelada = clase.estado !== "cancelada"
-
-      return esDelProfesor && noEsCancelada
-    })
-
-    console.log("🎯 Clases del profesor filtradas:", clasesDelProfesor.length)
-
-    // Generar slots de 1 hora para cada día
-    dias.forEach((diaCode) => {
-      const diaNombre = diasMap[diaCode]
-      console.log(`📅 Procesando día: ${diaCode} (${diaNombre})`)
-
-      for (let minutos = inicioMinutos; minutos < finMinutos; minutos += 60) {
-        const horaInicioSlot = convertirAHora(minutos)
-        const horaFinSlot = convertirAHora(minutos + 60)
-
-        if (minutos + 60 <= finMinutos) {
-          // ⚠️ VERIFICAR CON NOMBRES CORRECTOS DE CAMPOS
-          const claseExistente = clasesDelProfesor.find((clase) => {
-            const mismoHorario =
-              clase.dia === diaCode &&
-              (clase.horaInicio === horaInicioSlot || clase.hora_inicio === horaInicioSlot) && // ✅ Verificar ambos formatos
-              (clase.horaFin === horaFinSlot || clase.hora_fin === horaFinSlot) // ✅ Verificar ambos formatos
-            return mismoHorario
-          })
-
-          const estaOcupado = !!claseExistente
-
-          horarios.push({
-            dia: diaCode,
-            diaNombre: diaNombre,
-            horaInicio: horaInicioSlot,
-            horaFin: horaFinSlot,
-            disponible: !estaOcupado,
-            ocupadoPor: estaOcupado ? `Clase: ${claseExistente.especialidad || "Sin especialidad"}` : null,
-            claseId: claseExistente?._id || null,
-          })
-        }
-      }
-    })
-
-    console.log("🎯 === RESUMEN FINAL ===")
-    console.log(`📈 Total horarios generados: ${horarios.length}`)
-    console.log(`✅ Horarios disponibles: ${horarios.filter((h) => h.disponible).length}`)
-    console.log(`❌ Horarios ocupados: ${horarios.filter((h) => !h.disponible).length}`)
-
-    return horarios
-  }
-
-  // Reset form when modal opens
-  useEffect(() => {
-    if (isOpen) {
-      setProfesorSeleccionado("")
-      setProgramacionProfesor(null)
-      setHorariosDisponibles([])
-      setSelectedSlot(null)
-      setBeneficiarioPrincipal(null)
-      setBeneficiariosAdicionales([])
-      setEspecialidadSeleccionada("")
-      setObservaciones("")
-    }
-  }, [isOpen])
-
-  // Organizar horarios en una grilla
+  // Organizar horarios en una grilla - ACTUALIZADO
   const { horariosGrid, timeSlots } = useMemo(() => {
     const grid = {}
-    let slots = defaultTimeSlots
+    const slotsSet = new Set()
 
-    if (horariosDisponibles.length > 0) {
-      const uniqueSlots = [...new Set(horariosDisponibles.map((h) => `${h.horaInicio}-${h.horaFin}`))].sort()
-      if (uniqueSlots.length > 0) {
-        slots = uniqueSlots
-      }
-    }
+    // Recopilar todos los slots únicos de los horarios disponibles
+    horariosDisponibles.forEach((horario) => {
+      const slotKey = `${horario.horaInicio}-${horario.horaFin}`
+      slotsSet.add(slotKey)
+    })
+
+    const slots = Array.from(slotsSet).sort()
 
     // Inicializar la grilla
     slots.forEach((slotKey) => {
@@ -412,45 +536,93 @@ export const ClassSchedulerModal = ({ isOpen, onClose, onSubmit }) => {
   }
 
   const isSlotSelected = (dia, horaInicio, horaFin) => {
-    return selectedSlot?.dia === dia && selectedSlot?.horaInicio === horaInicio && selectedSlot?.horaFin === horaFin
+    return (
+      selectedSlot?.dia === diasCodigo[dia] &&
+      selectedSlot?.horaInicio === horaInicio &&
+      selectedSlot?.horaFin === horaFin
+    )
   }
 
-  const handleRemoveBeneficiarioAdicional = (beneficiarioId) => {
-    setBeneficiariosAdicionales(beneficiariosAdicionales.filter((b) => b.id !== beneficiarioId))
+  const handleRemoveBeneficiario = (beneficiarioId) => {
+    setBeneficiariosSeleccionados(prev => prev.filter(b => b._id !== beneficiarioId));
   }
 
-  const canSubmit = selectedSlot && beneficiarioPrincipal && especialidadSeleccionada
+  const canSubmit = useMemo(() => {
+    return (
+      selectedSlot && 
+      selectedSlot.dia && 
+      selectedSlot.horaInicio && 
+      selectedSlot.horaFin &&
+      beneficiariosSeleccionados.length > 0 && 
+      especialidadSeleccionada &&
+      aulaSeleccionada &&
+      programacionProfesor?._id
+    )
+  }, [selectedSlot, beneficiariosSeleccionados, especialidadSeleccionada, aulaSeleccionada, programacionProfesor])
 
-  // ✅ FUNCIÓN CORREGIDA - ENVIAR CON NOMBRES CORRECTOS
   const handleSubmit = () => {
     if (!canSubmit) return
 
-    // ✅ ESTRUCTURA CORREGIDA CON NOMBRES DE CAMPOS CORRECTOS
     const nuevaClase = {
-      venta: beneficiarioPrincipal.id,
       programacionProfesor: programacionProfesor._id,
-      dia: diasCodigo[selectedSlot.dia],
-      horaInicio: selectedSlot.horaInicio, // ✅ camelCase para la BD
-      horaFin: selectedSlot.horaFin, // ✅ camelCase para la BD
+      aula: aulaSeleccionada,
+      dia: selectedSlot.dia,
+      horaInicio: selectedSlot.horaInicio,
+      horaFin: selectedSlot.horaFin,
       especialidad: especialidadSeleccionada,
-      beneficiariosAdicionales: beneficiariosAdicionales.map((b) => b.id),
+      beneficiarios: beneficiariosSeleccionados.map(b => b._id),
       observaciones: observaciones || null,
       estado: "programada",
     }
 
-    console.log("📤 Enviando nueva clase con campos corregidos:", nuevaClase)
+    console.log("📤 Enviando nueva clase:", nuevaClase)
     onSubmit(nuevaClase)
     onClose()
   }
 
-  // Filtrar beneficiarios por especialidad seleccionada
+  // 1. Filtrar beneficiarios por ventas tipo 'curso' y especialidad:
   const beneficiariosFiltrados = useMemo(() => {
-    if (!especialidadSeleccionada) return beneficiarios
-    return beneficiarios.filter(
-      (b) =>
-        b.especialidad.toLowerCase().includes(especialidadSeleccionada.toLowerCase()) || b.especialidad === "General",
-    )
-  }, [beneficiarios, especialidadSeleccionada])
+    if (!especialidadSeleccionada) return [];
+    return beneficiarios.filter((venta) => {
+      const nombreCurso = (venta.cursoId && typeof venta.cursoId === 'object') ? (venta.cursoId.nombre || '').trim().toLowerCase() : '';
+      const especialidadBuscada = especialidadSeleccionada.trim().toLowerCase();
+      const estado = (venta.estado || '').toLowerCase();
+      const tipo = venta.tipo;
+      const yaSeleccionado = beneficiariosSeleccionados.some(b => (b._id || b) === venta._id);
+      // LOG
+      console.log('[BENEFICIARIO FILTRO]', {
+        codigoVenta: venta.codigoVenta,
+        nombreCurso,
+        especialidadBuscada,
+        estado,
+        tipo,
+        yaSeleccionado,
+        pasaTipo: tipo === 'curso',
+        pasaEstado: estado === 'vigente',
+        pasaEspecialidad: nombreCurso.includes(especialidadBuscada),
+        pasaSeleccion: !yaSeleccionado
+      });
+      if (tipo !== 'curso') return false;
+      if (!venta.cursoId || typeof venta.cursoId !== 'object') return false;
+      if (estado !== 'vigente') return false;
+      if (!nombreCurso.includes(especialidadBuscada)) return false;
+      if (yaSeleccionado) return false;
+      return true;
+    });
+  }, [beneficiarios, especialidadSeleccionada, beneficiariosSeleccionados]);
+
+  // Calcular capacidad máxima del aula seleccionada
+  const capacidadAula = useMemo(() => {
+    if (!aulaSeleccionada) return null;
+    const aula = aulas.find((a) => a._id === aulaSeleccionada);
+    return aula ? aula.capacidad : null;
+  }, [aulaSeleccionada, aulas]);
+
+  // Calcular total de beneficiarios
+  const totalBeneficiarios = beneficiariosSeleccionados.length;
+
+  // Validar capacidad
+  const superaCapacidad = capacidadAula !== null && totalBeneficiarios > capacidadAula;
 
   return (
     <Dialog
@@ -466,25 +638,36 @@ export const ClassSchedulerModal = ({ isOpen, onClose, onSubmit }) => {
           borderRadius: "12px",
           overflow: "hidden",
           mt: 3,
+          bgcolor: theme.palette.background.paper,
+          border: darkMode ? `1px solid ${alpha(theme.palette.common.white, 0.1)}` : 'none',
         },
       }}
     >
-      <DialogTitle
-        sx={{
-          bgcolor: "#0455a2",
-          color: "white",
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          p: 2,
-          flexShrink: 0,
+      <DialogTitle 
+        sx={{ 
+          bgcolor: theme.palette.primary.main, 
+          color: theme.palette.primary.contrastText, 
+          fontWeight: 600, 
+          display: "flex", 
+          alignItems: "center", 
+          gap: 1,
+          borderBottom: `1px solid ${darkMode ? alpha(theme.palette.common.white, 0.1) : theme.palette.divider}`
         }}
       >
-        <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-          <ScheduleIcon />
-          Programar nueva clase
-        </Box>
-        <IconButton onClick={onClose} sx={{ color: "white" }}>
+        <ScheduleIcon sx={{ mr: 1 }} />
+        {editMode ? "Editar Clase" : "Programar nueva clase"}
+        <IconButton 
+          onClick={onClose} 
+          sx={{ 
+            position: 'absolute', 
+            right: 8, 
+            top: 8,
+            color: theme.palette.primary.contrastText,
+            '&:hover': {
+              bgcolor: darkMode ? alpha(theme.palette.common.white, 0.1) : alpha(theme.palette.common.black, 0.1)
+            }
+          }}
+        >
           <CloseIcon />
         </IconButton>
       </DialogTitle>
@@ -501,6 +684,7 @@ export const ClassSchedulerModal = ({ isOpen, onClose, onSubmit }) => {
           minHeight: 0,
           mt: 3,
           maxHeight: "calc(95vh - 120px)",
+          bgcolor: theme.palette.background.default,
         }}
       >
         <Grid container spacing={3} sx={{ flex: 1, minHeight: 0 }}>
@@ -513,6 +697,19 @@ export const ClassSchedulerModal = ({ isOpen, onClose, onSubmit }) => {
                   value={profesorSeleccionado}
                   onChange={(e) => setProfesorSeleccionado(e.target.value)}
                   label="Seleccionar Profesor"
+                  disabled={editMode}
+                  sx={{
+                    bgcolor: darkMode ? alpha(theme.palette.background.paper, 0.1) : theme.palette.background.paper,
+                    '& .MuiOutlinedInput-notchedOutline': {
+                      borderColor: darkMode ? alpha(theme.palette.common.white, 0.2) : theme.palette.divider,
+                    },
+                    '&:hover .MuiOutlinedInput-notchedOutline': {
+                      borderColor: theme.palette.primary.main,
+                    },
+                    '&.Mui-focused .MuiOutlinedInput-notchedOutline': {
+                      borderColor: theme.palette.primary.main,
+                    }
+                  }}
                 >
                   {profesores.map((profesor) => (
                     <MenuItem key={profesor.id} value={profesor.id}>
@@ -539,7 +736,7 @@ export const ClassSchedulerModal = ({ isOpen, onClose, onSubmit }) => {
               </FormControl>
               {programacionProfesor && (
                 <Chip
-                  label={`${programacionProfesor.horaInicio} - ${programacionProfesor.horaFin}`}
+                  label={`${programacionProfesor.horariosPorDia?.length || 0} días configurados`}
                   color="primary"
                   variant="outlined"
                 />
@@ -594,195 +791,297 @@ export const ClassSchedulerModal = ({ isOpen, onClose, onSubmit }) => {
                   ...scrollbarStyles,
                 }}
               >
-                <Box
-                  sx={{
-                    display: "grid",
-                    gridTemplateColumns: `140px repeat(7, minmax(120px, 1fr))`,
-                    minWidth: "1000px",
-                    minHeight: `${timeSlots.length * 70 + 60}px`,
-                  }}
-                >
-                  {/* Header Row */}
+                {timeSlots.length > 0 ? (
                   <Box
                     sx={{
-                      p: 1.5,
-                      borderRight: "2px solid #0455a2",
-                      borderBottom: "3px solid #0455a2",
-                      fontWeight: "bold",
-                      textAlign: "center",
-                      bgcolor: "#0455a2",
-                      color: "white",
-                      position: "sticky",
-                      top: 0,
-                      left: 0,
-                      zIndex: 3,
-                      boxShadow: "2px 2px 4px rgba(0,0,0,0.1)",
+                      display: "grid",
+                      gridTemplateColumns: `140px repeat(7, minmax(120px, 1fr))`,
+                      minWidth: "1000px",
+                      minHeight: `${timeSlots.length * 70 + 60}px`,
+                      "& > *": {
+                        borderColor: theme.palette.divider,
+                      },
                     }}
                   >
-                    <ScheduleIcon sx={{ mb: 0.5, fontSize: 20 }} />
-                    <Typography variant="subtitle2" sx={{ fontWeight: 700, fontSize: "0.8rem" }}>
-                      Horario
-                    </Typography>
-                  </Box>
-                  {diasSemana.map((dia) => (
+                    {/* Header Row */}
                     <Box
-                      key={dia}
                       sx={{
                         p: 1.5,
-                        borderRight: "1px solid #e0e0e0",
-                        borderBottom: "3px solid #0455a2",
+                        borderRight: `2px solid ${theme.palette.primary.main}`,
+                        borderBottom: `3px solid ${theme.palette.primary.main}`,
                         fontWeight: "bold",
                         textAlign: "center",
-                        bgcolor: "#f8f9fa",
+                        bgcolor: theme.palette.primary.main,
+                        color: theme.palette.primary.contrastText,
                         position: "sticky",
                         top: 0,
-                        zIndex: 2,
-                        boxShadow: "0 2px 4px rgba(0,0,0,0.1)",
+                        left: 0,
+                        zIndex: 3,
+                        boxShadow: theme.shadows[2],
                       }}
                     >
-                      <Typography
-                        variant="subtitle2"
-                        sx={{
-                          fontWeight: 700,
-                          color: "#0455a2",
-                          fontSize: "0.8rem",
-                        }}
-                      >
-                        {dia}
+                      <ScheduleIcon sx={{ mb: 0.5, fontSize: 20 }} />
+                      <Typography variant="subtitle2" sx={{ fontWeight: 700, fontSize: "0.8rem" }}>
+                        Horario
                       </Typography>
                     </Box>
-                  ))}
-
-                  {/* Data Rows */}
-                  {timeSlots.map((horarioKey, index) => {
-                    const [horaInicio, horaFin] = horarioKey.split("-")
-                    const isEvenRow = index % 2 === 0
-                    return (
-                      <React.Fragment key={horarioKey}>
-                        {/* Columna de hora */}
-                        <Box
+                    {diasSemana.map((dia) => (
+                      <Box
+                        key={dia}
+                        sx={{
+                          p: 1.5,
+                          borderRight: "1px solid #e0e0e0",
+                          borderBottom: "3px solid #0455a2",
+                          fontWeight: "bold",
+                          textAlign: "center",
+                          bgcolor: "#f8f9fa",
+                          position: "sticky",
+                          top: 0,
+                          zIndex: 2,
+                          boxShadow: "0 2px 4px rgba(0,0,0,0.1)",
+                        }}
+                      >
+                        <Typography
+                          variant="subtitle2"
                           sx={{
-                            p: 1.5,
-                            borderRight: "2px solid #0455a2",
-                            borderBottom: "1px solid #e0e0e0",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            bgcolor: isEvenRow ? "#f8f9fa" : "#ffffff",
-                            position: "sticky",
-                            left: 0,
-                            zIndex: 1,
-                            boxShadow: "1px 0 3px rgba(0,0,0,0.05)",
-                            minHeight: 70,
+                            fontWeight: 700,
+                            color: "#0455a2",
+                            fontSize: "0.8rem",
                           }}
                         >
-                          <Box sx={{ textAlign: "center" }}>
-                            <Typography variant="body2" sx={{ fontWeight: 600, color: "#0455a2", fontSize: "0.8rem" }}>
-                              {horaInicio}
-                            </Typography>
-                            <Typography
-                              variant="caption"
-                              color="text.secondary"
-                              sx={{ fontWeight: 500, fontSize: "0.7rem" }}
-                            >
-                              {horaFin}
-                            </Typography>
+                          {dia}
+                        </Typography>
+                      </Box>
+                    ))}
+
+                    {/* Data Rows */}
+                    {timeSlots.map((horarioKey, index) => {
+                      const [horaInicio, horaFin] = horarioKey.split("-")
+                      const isEvenRow = index % 2 === 0
+                      return (
+                        <React.Fragment key={horarioKey}>
+                          {/* Columna de hora */}
+                          <Box
+                            sx={{
+                              p: 1.5,
+                              borderRight: "2px solid #0455a2",
+                              borderBottom: "1px solid #e0e0e0",
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              bgcolor: isEvenRow ? "#f8f9fa" : "#ffffff",
+                              position: "sticky",
+                              left: 0,
+                              zIndex: 1,
+                              boxShadow: "1px 0 3px rgba(0,0,0,0.05)",
+                              minHeight: 70,
+                            }}
+                          >
+                            <Box sx={{ textAlign: "center" }}>
+                              <Typography
+                                variant="body2"
+                                sx={{ fontWeight: 600, color: "#0455a2", fontSize: "0.8rem" }}
+                              >
+                                {horaInicio}
+                              </Typography>
+                              <Typography
+                                variant="caption"
+                                color="text.secondary"
+                                sx={{ fontWeight: 500, fontSize: "0.7rem" }}
+                              >
+                                {horaFin}
+                              </Typography>
+                            </Box>
                           </Box>
-                        </Box>
 
-                        {/* Celdas de días */}
-                        {diasSemana.map((dia) => {
-                          const horario = horariosGrid[horarioKey]?.[diasCodigo[dia]]
-                          const disponible = horario?.disponible || false
-                          const selected = disponible && isSlotSelected(dia, horaInicio, horaFin)
+                          {/* Celdas de días */}
+                          {diasSemana.map((dia) => {
+                            const horario = horariosGrid[horarioKey]?.[diasCodigo[dia]]
+                            const disponible = horario?.disponible || false
+                            const esReprogramable = horario?.esReprogramable || false
+                            const tipoOcupacion = horario?.tipoOcupacion || "disponible"
+                            const selected = disponible && isSlotSelected(dia, horaInicio, horaFin)
 
-                          let cellContent
-                          const cellSx = {
-                            p: 1,
-                            minHeight: 70,
-                            borderRight: "1px solid #e0e0e0",
-                            borderBottom: "1px solid #e0e0e0",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            textAlign: "center",
-                            transition: "all 0.2s ease",
-                            position: "relative",
-                            cursor: "pointer",
-                          }
+                            let cellContent
+                            const cellSx = {
+                              p: 1,
+                              minHeight: 70,
+                              borderRight: "1px solid #e0e0e0",
+                              borderBottom: "1px solid #e0e0e0",
+                              display: "flex",
+                              flexDirection: "column",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              textAlign: "center",
+                              transition: "all 0.2s ease",
+                              position: "relative",
+                              cursor: "pointer",
+                            }
 
-                          if (!profesorSeleccionado) {
-                            cellContent = <Skeleton variant="rectangular" width="90%" height={40} />
-                            cellSx.bgcolor = isEvenRow ? "#fafbfc" : "#ffffff"
-                            cellSx.cursor = "not-allowed"
-                          } else if (horario) {
-                            cellContent = (
-                              <Box sx={{ textAlign: "center", width: "100%" }}>
-                                <Typography
-                                  variant="caption"
-                                  sx={{
-                                    color: selected ? "#1976d2" : disponible ? "#4caf50" : "#f44336",
-                                    fontWeight: "bold",
-                                    display: "block",
-                                    mb: 0.5,
-                                    fontSize: "0.7rem",
-                                  }}
-                                >
-                                  {selected ? "✓ Seleccionado" : disponible ? "✓ Disponible" : "✗ Ocupado"}
+                            if (!profesorSeleccionado) {
+                              cellContent = <Skeleton variant="rectangular" width="90%" height={40} />
+                              cellSx.bgcolor = isEvenRow ? "#fafbfc" : "#ffffff"
+                              cellSx.cursor = "not-allowed"
+                            } else if (horario) {
+                              if (tipoOcupacion === "disponible") {
+                                cellContent = (
+                                  <Box sx={{ textAlign: "center", width: "100%" }}>
+                                    <Typography
+                                      variant="caption"
+                                      sx={{
+                                        color: selected ? "#1976d2" : "#4caf50",
+                                        fontWeight: "bold",
+                                        display: "block",
+                                        mb: 0.5,
+                                        fontSize: "0.7rem",
+                                      }}
+                                    >
+                                      {selected ? "✓ Seleccionado" : "✓ Disponible"}
+                                    </Typography>
+                                  </Box>
+                                )
+                                cellSx.cursor = "pointer"
+                                cellSx.bgcolor = selected ? alpha("#1976d2", 0.2) : alpha("#4caf50", 0.1)
+                                cellSx["&:hover"] = {
+                                  bgcolor: selected ? alpha("#1976d2", 0.3) : alpha("#4caf50", 0.2),
+                                  transform: "scale(1.02)",
+                                }
+                                if (selected) {
+                                  cellSx.border = "2px solid #1976d2"
+                                }
+                              } else if (tipoOcupacion === "reprogramable") {
+                                cellContent = (
+                                  <Box sx={{ textAlign: "center", width: "100%", gap: 0.5 }}>
+                                    <Typography
+                                      variant="caption"
+                                      sx={{
+                                        color: "#ff9800",
+                                        fontWeight: "bold",
+                                        display: "block",
+                                        mb: 0.5,
+                                        fontSize: "0.65rem",
+                                      }}
+                                    >
+                                      ⚠️ Cancelada
+                                    </Typography>
+                                    <Button
+                                      size="small"
+                                      variant="contained"
+                                      sx={{
+                                        fontSize: "0.6rem",
+                                        py: 0.2,
+                                        px: 0.5,
+                                        minWidth: "auto",
+                                        bgcolor: "#ff9800",
+                                        "&:hover": { bgcolor: "#f57c00" },
+                                      }}
+                                      onClick={(e) => {
+                                        e.stopPropagation()
+                                        handleReprogramarClase(horario.claseId, diasCodigo[dia], horaInicio, horaFin)
+                                      }}
+                                    >
+                                      Reprogramar
+                                    </Button>
+                                  </Box>
+                                )
+                                cellSx.cursor = "default"
+                                cellSx.bgcolor = alpha("#ff9800", 0.1)
+                                cellSx["&:hover"] = {
+                                  bgcolor: alpha("#ff9800", 0.15),
+                                }
+                              } else {
+                                // ocupado
+                                cellContent = (
+                                  <Box sx={{ textAlign: "center", width: "100%" }}>
+                                    <Typography
+                                      variant="caption"
+                                      sx={{
+                                        color: "#f44336",
+                                        fontWeight: "bold",
+                                        display: "block",
+                                        mb: 0.5,
+                                        fontSize: "0.7rem",
+                                      }}
+                                    >
+                                      ✗ Ocupado
+                                    </Typography>
+                                    <Typography variant="caption" sx={{ color: "#f44336", fontSize: "0.6rem" }}>
+                                      {horario.ocupadoPor}
+                                    </Typography>
+                                  </Box>
+                                )
+                                cellSx.cursor = "not-allowed"
+                                cellSx.bgcolor = alpha("#f44336", 0.1)
+                                cellSx["&:hover"] = {
+                                  bgcolor: alpha("#f44336", 0.15),
+                                }
+                              }
+                            } else {
+                              cellContent = (
+                                <Typography variant="caption" sx={{ color: "text.disabled", fontSize: "0.7rem" }}>
+                                  No programado
                                 </Typography>
-                                {!disponible && (
-                                  <Typography variant="caption" sx={{ color: "#f44336", fontSize: "0.6rem" }}>
-                                    {horario.ocupadoPor}
-                                  </Typography>
-                                )}
+                              )
+                              cellSx.bgcolor = isEvenRow ? alpha("#bdbdbd", 0.05) : alpha("#bdbdbd", 0.02)
+                              cellSx.cursor = "not-allowed"
+                            }
+
+                            return (
+                              <Box
+                                key={`${horarioKey}-${dia}`}
+                                onClick={() => {
+                                  if (editMode) return // Desactivar selección de horario en modo edición
+                                  profesorSeleccionado &&
+                                    horario &&
+                                    disponible &&
+                                    handleSlotClick(diasCodigo[dia], horaInicio, horaFin, disponible)
+                                }}
+                                sx={{
+                                  p: 1,
+                                  minHeight: 70,
+                                  borderRight: `1px solid ${theme.palette.divider}`,
+                                  borderBottom: `1px solid ${theme.palette.divider}`,
+                                  display: "flex",
+                                  flexDirection: "column",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  textAlign: "center",
+                                  transition: "all 0.2s ease",
+                                  position: "relative",
+                                  cursor: disponible ? "pointer" : "not-allowed",
+                                  bgcolor: selected 
+                                    ? alpha(theme.palette.primary.main, darkMode ? 0.3 : 0.2)
+                                    : isEvenRow 
+                                      ? alpha(theme.palette.background.default, darkMode ? 0.2 : 0.5) 
+                                      : theme.palette.background.paper,
+                                  "&:hover": disponible && {
+                                    bgcolor: selected 
+                                      ? alpha(theme.palette.primary.main, darkMode ? 0.4 : 0.3)
+                                      : alpha(theme.palette.primary.main, darkMode ? 0.2 : 0.1),
+                                    transform: "scale(1.02)",
+                                  },
+                                  ...(selected && {
+                                    border: `2px solid ${theme.palette.primary.main}`,
+                                  }),
+                                }}
+                              >
+                                {cellContent}
                               </Box>
                             )
-                            cellSx.cursor = disponible ? "pointer" : "not-allowed"
-                            cellSx.bgcolor = selected
-                              ? alpha("#1976d2", 0.2)
-                              : disponible
-                                ? alpha("#4caf50", 0.1)
-                                : alpha("#f44336", 0.1)
-                            cellSx["&:hover"] = {
-                              bgcolor: disponible
-                                ? selected
-                                  ? alpha("#1976d2", 0.3)
-                                  : alpha("#4caf50", 0.2)
-                                : alpha("#f44336", 0.15),
-                              transform: disponible ? "scale(1.02)" : "none",
-                            }
-                            if (selected) {
-                              cellSx.border = "2px solid #1976d2"
-                            }
-                          } else {
-                            cellContent = (
-                              <Typography variant="caption" sx={{ color: "text.disabled", fontSize: "0.7rem" }}>
-                                No programado
-                              </Typography>
-                            )
-                            cellSx.bgcolor = isEvenRow ? alpha("#bdbdbd", 0.05) : alpha("#bdbdbd", 0.02)
-                            cellSx.cursor = "not-allowed"
-                          }
-
-                          return (
-                            <Box
-                              key={`${horarioKey}-${dia}`}
-                              onClick={() =>
-                                profesorSeleccionado &&
-                                horario &&
-                                disponible &&
-                                handleSlotClick(dia, horaInicio, horaFin, disponible)
-                              }
-                              sx={cellSx}
-                            >
-                              {cellContent}
-                            </Box>
-                          )
-                        })}
-                      </React.Fragment>
-                    )
-                  })}
-                </Box>
+                          })}
+                        </React.Fragment>
+                      )
+                    })}
+                  </Box>
+                ) : (
+                  <Box sx={{ p: 4, textAlign: "center" }}>
+                    <Typography variant="body1" color="text.secondary">
+                      {profesorSeleccionado
+                        ? "No hay horarios disponibles para este profesor"
+                        : "Seleccione un profesor para ver los horarios disponibles"}
+                    </Typography>
+                  </Box>
+                )}
               </Box>
             </Paper>
           </Grid>
@@ -820,7 +1119,7 @@ export const ClassSchedulerModal = ({ isOpen, onClose, onSubmit }) => {
                       📅 Horario seleccionado
                     </Typography>
                     <Chip
-                      label={`${selectedSlot.dia} ${selectedSlot.horaInicio} - ${selectedSlot.horaFin}`}
+                      label={`${codigoDias[selectedSlot.dia]} ${selectedSlot.horaInicio} - ${selectedSlot.horaFin}`}
                       color="primary"
                       sx={{ fontWeight: 500 }}
                     />
@@ -833,10 +1132,17 @@ export const ClassSchedulerModal = ({ isOpen, onClose, onSubmit }) => {
                     <InputLabel>Especialidad</InputLabel>
                     <Select
                       value={especialidadSeleccionada}
-                      onChange={(e) => setEspecialidadSeleccionada(e.target.value)}
+                      onChange={(e) => {
+                        setEspecialidadSeleccionada(e.target.value);
+                        // Limpiar beneficiarios seleccionados al cambiar la especialidad
+                        if (!editMode) {
+                          setBeneficiariosSeleccionados([]);
+                        }
+                      }}
                       label="Especialidad"
+                      disabled={editMode} // Desactivar en modo edición
                     >
-                      {programacionProfesor?.profesor.especialidades.map((esp) => (
+                      {programacionProfesor?.profesor?.especialidades?.map((esp) => (
                         <MenuItem key={esp} value={esp}>
                           {esp}
                         </MenuItem>
@@ -846,85 +1152,199 @@ export const ClassSchedulerModal = ({ isOpen, onClose, onSubmit }) => {
 
                   <Divider sx={{ my: 2 }} />
 
-                  {/* Selección de beneficiario principal */}
+                  {/* Select de Aula */}
+                  <FormControl fullWidth margin="normal" required>
+                    <InputLabel>Aula</InputLabel>
+                    <Select
+                      value={aulaSeleccionada}
+                      onChange={(e) => setAulaSeleccionada(e.target.value)}
+                      label="Aula"
+                      disabled={editMode}
+                      startAdornment={<SchoolIcon sx={{ mr: 1 }} />}
+                    >
+                      {/* Mostrar el aula asignada aunque no esté activa */}
+                      {editMode && claseAEditar?.original?.aula && !aulas.some(a => a._id === claseAEditar.original.aula._id) && (
+                        <MenuItem key={claseAEditar.original.aula._id} value={claseAEditar.original.aula._id}>
+                          Aula {claseAEditar.original.aula.numeroAula} (Capacidad: {claseAEditar.original.aula.capacidad})
+                          {" - (Inactiva)"}
+                        </MenuItem>
+                      )}
+                      {aulas.map((aula) => {
+                        // Deshabilitar si el aula está ocupada en el horario seleccionado
+                        // ✅ ACTUALIZADO: Excluir también clases "ejecutada" para permitir reutilización del aula
+                        const ocupada = clasesExistentes.some(
+                          (clase) =>
+                            clase.aula &&
+                            clase.aula._id === aula._id &&
+                            clase.dia === selectedSlot?.dia &&
+                            clase.horaInicio === selectedSlot?.horaInicio &&
+                            clase.horaFin === selectedSlot?.horaFin &&
+                            clase.estado !== "reprogramada" &&
+                            clase.estado !== "cancelada" &&
+                            clase.estado !== "ejecutada" && // ✅ NUEVO: Excluir clases ejecutadas
+                            (!editMode || clase._id !== claseAEditar?.id)
+                        )
+                        return (
+                          <MenuItem key={aula._id} value={aula._id} disabled={ocupada}>
+                            Aula {aula.numeroAula} (Capacidad: {aula.capacidad})
+                            {ocupada && " - Ocupada"}
+                          </MenuItem>
+                        )
+                      })}
+                    </Select>
+                  </FormControl>
+
+                  <Divider sx={{ my: 2 }} />
+
+                  {/* Selección de beneficiarios */}
                   <Box sx={{ mb: 2 }}>
                     <Typography variant="subtitle2" gutterBottom sx={{ fontWeight: 600 }}>
-                      👤 Beneficiario Principal (Solo Cursos)
+                      👥 Beneficiarios
                     </Typography>
                     <Autocomplete
+                      multiple
                       options={beneficiariosFiltrados}
-                      value={beneficiarioPrincipal}
-                      onChange={(event, newValue) => setBeneficiarioPrincipal(newValue)}
-                      getOptionLabel={(option) => `${option.nombre} (${option.codigoVenta})`}
+                      value={beneficiariosSeleccionados}
+                      isOptionEqualToValue={(option, value) => (option._id || option) === (value._id || value)}
+                      onChange={(event, newValue) => setBeneficiariosSeleccionados(newValue)}
+                      getOptionLabel={(option) => 
+                        `${option.beneficiarioId?.nombre || ''} ${option.beneficiarioId?.apellido || ''} - ${option.codigoVenta || ''}`
+                      }
+                      filterOptions={(options, { inputValue }) => {
+                        const searchTerms = inputValue.toLowerCase().split(' ');
+                        return options.filter(option => {
+                          const fullName = `${option.beneficiarioId?.nombre || ''} ${option.beneficiarioId?.apellido || ''}`.toLowerCase();
+                          const codigo = option.codigoVenta?.toLowerCase() || '';
+                          return searchTerms.every(term => 
+                            fullName.includes(term) || codigo.includes(term)
+                          );
+                        });
+                      }}
                       renderInput={(params) => (
-                        <TextField {...params} label="Buscar beneficiario" size="small" fullWidth />
+                        <TextField 
+                          {...params} 
+                          label="Buscar beneficiarios por nombre o código"
+                          size="small" 
+                          fullWidth 
+                          sx={{
+                            '& .MuiOutlinedInput-root': {
+                              bgcolor: darkMode ? alpha(theme.palette.background.paper, 0.1) : theme.palette.background.paper,
+                              '& fieldset': {
+                                borderColor: darkMode ? alpha(theme.palette.common.white, 0.2) : theme.palette.divider,
+                              },
+                              '&:hover fieldset': {
+                                borderColor: theme.palette.primary.main,
+                              },
+                              '&.Mui-focused fieldset': {
+                                borderColor: theme.palette.primary.main,
+                              }
+                            }
+                          }}
+                          helperText={
+                            !especialidadSeleccionada 
+                              ? "Selecciona una especialidad primero"
+                              : beneficiariosFiltrados.length === 0
+                                ? `No hay beneficiarios disponibles para ${especialidadSeleccionada}`
+                                : `${beneficiariosFiltrados.length} beneficiario(s) disponible(s) para ${especialidadSeleccionada}`
+                          }
+                        />
                       )}
                       disabled={!especialidadSeleccionada}
                       renderOption={(props, option) => (
-                        <Box component="li" {...props}>
-                          <PersonIcon sx={{ mr: 1, fontSize: 18 }} />
-                          <Box>
-                            <Typography variant="body2">{option.nombre}</Typography>
-                            <Typography variant="caption" color="text.secondary">
-                              {option.codigoVenta} - {option.tipo} - {option.numeroClases} clases
+                        <Box 
+                          component="li" 
+                          {...props} 
+                          sx={{ 
+                            '&:hover': { bgcolor: 'action.hover' },
+                            cursor: 'pointer',
+                            py: 1
+                          }}
+                        >
+                          <PersonIcon sx={{ mr: 1, fontSize: 18, color: 'primary.main' }} />
+                          <Box sx={{ flex: 1 }}>
+                            <Typography variant="body2" sx={{ fontWeight: 500, color: 'text.primary' }}>
+                              {`${option.beneficiarioId?.nombre || 'Sin nombre'} ${option.beneficiarioId?.apellido || 'Sin apellido'}`}
+                            </Typography>
+                            <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block' }}>
+                              Código: {option.codigoVenta} | Curso: {(option.cursoId && typeof option.cursoId === "object") ? (option.cursoId.nombre || 'Sin curso') : 'Sin curso'}
                             </Typography>
                           </Box>
                         </Box>
                       )}
+                      noOptionsText={
+                        !especialidadSeleccionada 
+                          ? "Selecciona una especialidad primero"
+                          : "No se encontraron beneficiarios"
+                      }
                     />
-                  </Box>
 
-                  {/* Beneficiarios adicionales */}
-                  <Box sx={{ mb: 2 }}>
-                    <Typography
-                      variant="subtitle2"
-                      gutterBottom
-                      sx={{ fontWeight: 600, display: "flex", alignItems: "center", gap: 1 }}
-                    >
-                      <GroupIcon fontSize="small" />
-                      Beneficiarios Adicionales (Opcional)
-                    </Typography>
-
-                    <Box sx={{ display: "flex", gap: 1, alignItems: "center", mb: 2 }}>
-                      <Autocomplete
-                        options={beneficiariosFiltrados.filter(
-                          (ben) =>
-                            ben.id !== beneficiarioPrincipal?.id &&
-                            !beneficiariosAdicionales.find((b) => b.id === ben.id),
-                        )}
-                        value={null}
-                        onChange={(event, newValue) => {
-                          if (newValue) {
-                            setBeneficiariosAdicionales([...beneficiariosAdicionales, newValue])
-                          }
-                        }}
-                        getOptionLabel={(option) => option.nombre}
-                        renderInput={(params) => <TextField {...params} label="Añadir beneficiario" size="small" />}
-                        sx={{ flex: 1 }}
-                        disabled={!especialidadSeleccionada || !beneficiarioPrincipal}
-                      />
-                    </Box>
-
-                    {/* Lista de beneficiarios adicionales */}
-                    {beneficiariosAdicionales.length > 0 && (
-                      <Box sx={{ mt: 2 }}>
-                        <Typography variant="caption" sx={{ fontWeight: "bold", mb: 1, display: "block" }}>
-                          Beneficiarios adicionales añadidos:
-                        </Typography>
-                        <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
-                          {beneficiariosAdicionales.map((beneficiario) => (
-                            <Chip
-                              key={beneficiario.id}
-                              label={beneficiario.nombre}
-                              onDelete={() => handleRemoveBeneficiarioAdicional(beneficiario.id)}
-                              color="secondary"
-                              sx={{ justifyContent: "space-between" }}
-                              deleteIcon={<RemoveIcon />}
+                    {/* Mejorar la lista de beneficiarios seleccionados */}
+                    <List dense sx={{ mt: 2 }}>
+                      {beneficiariosSeleccionados.map((b, idx) => (
+                        b && b.beneficiarioId ? (
+                          <ListItem 
+                            key={b._id || idx} 
+                            sx={{ 
+                              py: 1,
+                              bgcolor: darkMode ? alpha(theme.palette.background.paper, 0.1) : theme.palette.background.paper,
+                              borderRadius: 1,
+                              mb: 0.5,
+                              border: '1px solid',
+                              borderColor: darkMode ? alpha(theme.palette.common.white, 0.1) : theme.palette.divider,
+                              '&:hover': {
+                                bgcolor: darkMode ? alpha(theme.palette.action.hover, 0.2) : theme.palette.action.hover,
+                                borderColor: theme.palette.primary.main,
+                              }
+                            }}
+                          >
+                            <ListItemIcon sx={{ minWidth: 36 }}>
+                              <PersonIcon fontSize="small" color="primary" />
+                            </ListItemIcon>
+                            <ListItemText
+                              primary={
+                                <Typography variant="body2" sx={{ fontWeight: 500, color: 'text.primary' }}>
+                                  {`${b.beneficiarioId.nombre || 'Sin nombre'} ${b.beneficiarioId.apellido || 'Sin apellido'}`}
+                                </Typography>
+                              }
+                              secondary={
+                                <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                                  {`${b.codigoVenta} | ${(b.cursoId && typeof b.cursoId === "object") ? (b.cursoId.nombre || 'Sin curso') : 'Sin curso'} | ${b.numero_de_clases || 0} clases`}
+                                </Typography>
+                              }
                             />
-                          ))}
-                        </Box>
-                      </Box>
-                    )}
+                            <IconButton 
+                              edge="end" 
+                              aria-label="delete" 
+                              onClick={() => handleRemoveBeneficiario(b._id)}
+                              size="small"
+                              sx={{ 
+                                color: 'error.main',
+                                '&:hover': {
+                                  bgcolor: 'error.light',
+                                  color: 'error.dark',
+                                }
+                              }}
+                            >
+                              <DeleteIcon fontSize="small" />
+                            </IconButton>
+                          </ListItem>
+                        ) : null
+                      ))}
+                      {beneficiariosSeleccionados.length === 0 && (
+                        <Typography 
+                          variant="body2" 
+                          sx={{ 
+                            textAlign: 'center', 
+                            color: 'text.secondary',
+                            py: 2,
+                            bgcolor: 'action.hover',
+                            borderRadius: 1
+                          }}
+                        >
+                          No hay beneficiarios seleccionados
+                        </Typography>
+                      )}
+                    </List>
                   </Box>
 
                   <Divider sx={{ my: 2 }} />
@@ -937,12 +1357,32 @@ export const ClassSchedulerModal = ({ isOpen, onClose, onSubmit }) => {
                     fullWidth
                     value={observaciones}
                     onChange={(e) => setObservaciones(e.target.value)}
-                    sx={{ mb: 2 }}
+                    sx={{ 
+                      mb: 2,
+                      '& .MuiOutlinedInput-root': {
+                        bgcolor: darkMode ? alpha(theme.palette.background.paper, 0.1) : theme.palette.background.paper,
+                        '& fieldset': {
+                          borderColor: darkMode ? alpha(theme.palette.common.white, 0.2) : theme.palette.divider,
+                        },
+                        '&:hover fieldset': {
+                          borderColor: theme.palette.primary.main,
+                        },
+                        '&.Mui-focused fieldset': {
+                          borderColor: theme.palette.primary.main,
+                        }
+                      }
+                    }}
                   />
 
                   {/* Info del profesor */}
-                  {programacionProfesor && (
-                    <Box sx={{ mt: 2, p: 2, bgcolor: alpha("#0455a2", 0.05), borderRadius: 1 }}>
+                  {programacionProfesor?.profesor && (
+                    <Box sx={{ mt: 2, p: 2, 
+                      bgcolor: darkMode 
+                        ? alpha(theme.palette.primary.main, 0.15) 
+                        : alpha("#0455a2", 0.05), 
+                      borderRadius: 1,
+                      border: darkMode ? `1px solid ${alpha(theme.palette.primary.main, 0.2)}` : 'none'
+                    }}>
                       <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 1 }}>
                         <InfoIcon fontSize="small" color="info" />
                         <Typography variant="caption" sx={{ fontWeight: 600 }}>
@@ -950,30 +1390,13 @@ export const ClassSchedulerModal = ({ isOpen, onClose, onSubmit }) => {
                         </Typography>
                       </Box>
                       <Typography variant="caption" display="block">
-                        👨‍🏫 {programacionProfesor.profesor.nombres} {programacionProfesor.profesor.apellidos}
+                        👨‍🏫 {programacionProfesor.profesor?.nombres || ''} {programacionProfesor.profesor?.apellidos || ''}
                       </Typography>
                       <Typography variant="caption" display="block">
-                        🎯 Especialidades: {programacionProfesor.profesor.especialidades.join(", ")}
+                        🎯 Especialidades: {programacionProfesor.profesor?.especialidades?.join(", ") || 'No especificadas'}
                       </Typography>
                       <Typography variant="caption" display="block">
-                        📅 Días disponibles:{" "}
-                        {programacionProfesor.diasSeleccionados
-                          .map((d) =>
-                            d === "L"
-                              ? "Lun"
-                              : d === "M"
-                                ? "Mar"
-                                : d === "X"
-                                  ? "Mié"
-                                  : d === "J"
-                                    ? "Jue"
-                                    : d === "V"
-                                      ? "Vie"
-                                      : d === "S"
-                                        ? "Sáb"
-                                        : "Dom",
-                          )
-                          .join(", ")}
+                        📅 Horarios configurados: {programacionProfesor.horariosPorDia?.length || 0} días
                       </Typography>
                     </Box>
                   )}
@@ -1003,9 +1426,10 @@ export const ClassSchedulerModal = ({ isOpen, onClose, onSubmit }) => {
       <DialogActions
         sx={{
           p: 3,
-          borderTop: "1px solid #e0e0e0",
+          borderTop: `1px solid ${darkMode ? alpha(theme.palette.common.white, 0.1) : theme.palette.divider}`,
           flexShrink: 0,
           gap: 2,
+          bgcolor: theme.palette.background.paper,
         }}
       >
         <Button
@@ -1022,7 +1446,7 @@ export const ClassSchedulerModal = ({ isOpen, onClose, onSubmit }) => {
         <Button
           onClick={handleSubmit}
           variant="contained"
-          disabled={!canSubmit}
+          disabled={!canSubmit || superaCapacidad}
           sx={{
             bgcolor: "#0455a2",
             "&:hover": {
@@ -1034,9 +1458,17 @@ export const ClassSchedulerModal = ({ isOpen, onClose, onSubmit }) => {
             fontWeight: 600,
           }}
         >
-          Programar Clase
+          {editMode ? "Guardar Cambios" : "Programar Clase"}
         </Button>
       </DialogActions>
+      {/* Advertencia de capacidad */}
+      {superaCapacidad && (
+        <Box sx={{ px: 3, pb: 2 }}>
+          <Typography color="error" variant="body2" sx={{ fontWeight: 600 }}>
+            La cantidad de beneficiarios supera la capacidad máxima del aula seleccionada ({capacidadAula}).
+          </Typography>
+        </Box>
+      )}
     </Dialog>
   )
 }

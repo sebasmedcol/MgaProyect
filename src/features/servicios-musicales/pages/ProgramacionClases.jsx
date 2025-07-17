@@ -1,3 +1,4 @@
+
 "use client"
 
 import { useState, useEffect, useMemo } from "react"
@@ -21,6 +22,13 @@ import {
   Alert,
   Tooltip,
   Badge,
+  List,
+  ListItem,
+  ListItemText,
+  ListItemIcon,
+  Checkbox,
+  Divider,
+  // FormControlLabel, // ELIMINADO
 } from "@mui/material"
 import {
   Add as AddIcon,
@@ -36,12 +44,18 @@ import {
   Edit as EditIcon,
   Cancel as CancelIcon,
   Save as SaveIcon,
+  CheckCircle as CheckCircleIcon,
+  RadioButtonUnchecked as RadioButtonUncheckedIcon,
+  Assignment as AssignmentIcon,
 } from "@mui/icons-material"
 import moment from "moment"
 import "moment/locale/es"
 import { ClassSchedulerModal } from "../components/ClassSchedulerModal"
 import { ConfirmationDialog } from "../../../shared/components/ConfirmationDialog"
 import axios from "axios"
+import { useTheme } from "@mui/material/styles";
+import { useContext } from "react";
+import { ThemeContext } from "../../../shared/contexts/ThemeContext";
 
 moment.locale("es")
 
@@ -137,85 +151,129 @@ const getClassColor = (especialidad) => {
 }
 
 const ProgramacionClases = () => {
+  const theme = useTheme();
+  const { darkMode } = useContext(ThemeContext);
   const [clases, setClases] = useState([])
   const [profesores, setProfesores] = useState([])
   const [beneficiarios, setBeneficiarios] = useState([])
+  const [aulas, setAulas] = useState([]) // ✅ NUEVO: Estado para aulas
   const [searchTerm, setSearchTerm] = useState("")
   const [snackbar, setSnackbar] = useState({ open: false, message: "", severity: "success" })
   const [detailDialogOpen, setDetailDialogOpen] = useState(false)
   const [editDialogOpen, setEditDialogOpen] = useState(false)
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false)
+  const [attendanceDialogOpen, setAttendanceDialogOpen] = useState(false) // ✅ NUEVO
   const [selectedClase, setSelectedClase] = useState(null)
   const [editingClase, setEditingClase] = useState(null)
   const [cancelMotivo, setCancelMotivo] = useState("")
+  const [attendanceData, setAttendanceData] = useState({}) // ✅ NUEVO
   const [date, setDate] = useState(new Date())
-  const [isSearchVisible, setIsSearchVisible] = useState(false)
   const [loading, setLoading] = useState(true)
   const [schedulerOpen, setSchedulerOpen] = useState(false)
   const [confirmDialogOpen, setConfirmDialogOpen] = useState(false)
   const [claseToDelete, setClaseToDelete] = useState(null)
+  // Estado para el menú de múltiples clases en una celda
+  const [multiClaseDialogOpen, setMultiClaseDialogOpen] = useState(false)
+  const [multiClases, setMultiClases] = useState([])
+  const [multiClasesDia, setMultiClasesDia] = useState("")
+  const [multiClasesHora, setMultiClasesHora] = useState("")
 
   // Cargar datos iniciales
   useEffect(() => {
     const fetchData = async () => {
       try {
-        setLoading(true)
+        setLoading(true);
+        console.log("🔄 Iniciando carga de datos...");
 
         // Cargar clases programadas
-        const clasesResponse = await axios.get("http://localhost:3000/api/programacion_de_clases")
-        console.log("Clases cargadas:", clasesResponse.data)
-        setClases(clasesResponse.data)
+        const clasesResponse = await axios.get("http://localhost:3000/api/programacion_de_clases");
+        console.log("✅ Clases cargadas:", clasesResponse.data);
+        setClases(clasesResponse.data);
 
         // Cargar profesores
-        const profesoresResponse = await axios.get("http://localhost:3000/api/profesores")
-        setProfesores(profesoresResponse.data)
+        const profesoresResponse = await axios.get("http://localhost:3000/api/profesores");
+        setProfesores(profesoresResponse.data);
 
-        // Cargar beneficiarios solo de cursos vigentes
-        const beneficiariosResponse = await axios.get("http://localhost:3000/api/ventas")
-        const beneficiariosCursos = beneficiariosResponse.data.filter(
-          (v) => v.estado === "vigente" && v.tipo === "curso",
-        )
-        setBeneficiarios(beneficiariosCursos)
+        // ✅ NUEVO: Cargar aulas
+        const aulasResponse = await axios.get("http://localhost:3000/api/aulas");
+        const aulasActivas = aulasResponse.data.filter((a) => a.estado === "Activo" || a.estado === "Disponible");
+        setAulas(aulasActivas);
+
+        // Cargar beneficiarios con populate=true para obtener datos completos
+        const beneficiariosResponse = await axios.get("http://localhost:3000/api/ventas?populate=true");
+        console.log("📦 Ventas recibidas:", beneficiariosResponse.data);
+        
+        // No filtrar por estado, solo por tipo curso
+        const beneficiariosCursos = beneficiariosResponse.data.filter(venta => venta.tipo === "curso");
+        console.log("✅ Beneficiarios de cursos:", beneficiariosCursos);
+        setBeneficiarios(beneficiariosCursos);
+
       } catch (error) {
-        console.error("Error al cargar datos:", error)
+        console.error("Error al cargar datos:", error);
         setSnackbar({
           open: true,
           message: "Error al cargar los datos",
           severity: "error",
-        })
+        });
       } finally {
-        setLoading(false)
+        setLoading(false);
       }
-    }
+    };
 
-    fetchData()
-  }, [])
+    fetchData();
+  }, []);
 
-  // Procesar clases para la vista - FILTRAR SOLO LAS QUE TIENEN ESTUDIANTES Y ESPECIALIDAD
+  // Procesar clases para la vista
   const clasesProcessed = useMemo(() => {
+    console.log("🔄 Procesando clases:", clases);
+    console.log("📦 Beneficiarios disponibles:", beneficiarios);
+
     return clases
       .filter((clase) => {
-        // Solo mostrar clases que tengan:
-        // 1. Especialidad definida
-        // 2. Al menos un beneficiario (venta principal)
-        // 3. Profesor asignado
-        return (
-          clase.especialidad && clase.especialidad.trim() !== "" && clase.venta && clase.programacionProfesor?.profesor
-        )
+        const pasaFiltro = (
+          clase.especialidad &&
+          clase.especialidad.trim() !== "" &&
+          clase.beneficiarios?.length > 0 &&
+          clase.programacionProfesor?.profesor &&
+          clase.estado !== "reprogramada" &&
+          clase.estado !== "ejecutada"
+        );
+        
+        if (!pasaFiltro) {
+          console.log("❌ Clase filtrada:", {
+            id: clase._id,
+            especialidad: clase.especialidad,
+            beneficiarios: clase.beneficiarios?.length,
+            profesor: !!clase.programacionProfesor?.profesor,
+            estado: clase.estado
+          });
+        }
+        
+        return pasaFiltro;
       })
       .map((clase) => {
-        const profesor = clase.programacionProfesor?.profesor
-        const beneficiarioPrincipal = clase.venta
-        const beneficiariosAdicionales = clase.beneficiariosAdicionales || []
+        const profesor = clase.programacionProfesor?.profesor;
+        const aula = clase.aula;
 
-        // Extraer nombres de beneficiarios
-        const nombreBeneficiarioPrincipal = beneficiarioPrincipal?.beneficiarioId
-          ? `${beneficiarioPrincipal.beneficiarioId.nombre} ${beneficiarioPrincipal.beneficiarioId.apellido}`
-          : "Sin beneficiario"
-
-        const nombresBeneficiariosAdicionales = beneficiariosAdicionales
-          .map((b) => (b.beneficiarioId ? `${b.beneficiarioId.nombre} ${b.beneficiarioId.apellido}` : null))
-          .filter(Boolean)
+        // USAR DIRECTAMENTE LOS OBJETOS DE VENTA QUE YA VIENEN EN beneficiarios
+        const todosLosEstudiantes = (clase.beneficiarios || []).map(venta => {
+          if (!venta || !venta.beneficiarioId) {
+            return {
+              id: venta?._id || 'N/A',
+              nombre: 'Sin beneficiario',
+              tipo: 'Beneficiario',
+              codigoVenta: venta?.codigoVenta || '-',
+              curso: (typeof venta?.cursoId === 'object' ? venta?.cursoId?.nombre : venta?.cursoId) || '-'
+            };
+          }
+          return {
+            id: venta._id,
+            nombre: `${venta.beneficiarioId.nombre || ''} ${venta.beneficiarioId.apellido || ''}`.trim() || 'Sin nombre',
+            tipo: 'Beneficiario',
+            codigoVenta: venta.codigoVenta || '-',
+            curso: (typeof venta.cursoId === 'object' ? venta.cursoId?.nombre : venta.cursoId) || '-'
+          };
+        });
 
         return {
           id: clase._id,
@@ -226,11 +284,13 @@ const ProgramacionClases = () => {
           horaFin: clase.horaFin,
           clase: clase.especialidad,
           especialidad: clase.especialidad,
-          profesor: profesor ? `${profesor.nombres} ${profesor.apellidos}` : "Sin profesor",
+          profesor: profesor ? `${profesor.nombres || ''} ${profesor.apellidos || ''}` : "Sin profesor",
           profesorColor: profesor?.color || "#0455a2",
-          beneficiarioPrincipal: nombreBeneficiarioPrincipal,
-          beneficiarios: [nombreBeneficiarioPrincipal, ...nombresBeneficiariosAdicionales].filter(Boolean),
-          totalBeneficiarios: 1 + beneficiariosAdicionales.length,
+          aula: aula?.numeroAula || "Sin aula",
+          aulaId: aula?._id,
+          beneficiarios: todosLosEstudiantes.map(e => e.nombre),
+          todosLosEstudiantes,
+          totalBeneficiarios: todosLosEstudiantes.length,
           estado: clase.estado,
           fecha: clase.fecha,
           observaciones: clase.observaciones,
@@ -239,9 +299,9 @@ const ProgramacionClases = () => {
           fechaCreacion: clase.createdAt,
           fechaActualizacion: clase.updatedAt,
           original: clase,
-        }
-      })
-  }, [clases])
+        };
+      });
+  }, [clases]);
 
   // Filtrado por búsqueda
   const filteredClases = useMemo(() => {
@@ -254,11 +314,13 @@ const ProgramacionClases = () => {
     )
   }, [clasesProcessed, searchTerm])
 
-  // Agrupar clases por día y hora para la grilla semanal
+  // Agrupar clases por día y hora para la grilla semanal (ahora array)
   const clasesPorDiaHora = useMemo(() => {
     const map = {}
     filteredClases.forEach((c) => {
-      map[`${c.dia}-${c.hora}`] = c
+      const key = `${c.dia}-${c.hora}`
+      if (!map[key]) map[key] = []
+      map[key].push(c)
     })
     return map
   }, [filteredClases])
@@ -280,8 +342,34 @@ const ProgramacionClases = () => {
     setCancelDialogOpen(true)
   }
 
+  // ✅ NUEVA FUNCIÓN: Manejar asistencia
+  const handleAttendanceClase = (clase) => {
+    setSelectedClase(clase)
+    // Inicializar datos de asistencia con estructura completa
+    const initialAttendance = {}
+    clase.todosLosEstudiantes.forEach((estudiante) => {
+      initialAttendance[estudiante.id] = {
+        asistio: false,
+        motivo: "",
+      }
+    })
+    setAttendanceData(initialAttendance)
+    setAttendanceDialogOpen(true)
+  }
+
   const handleConfirmDelete = async () => {
     if (!claseToDelete) return
+
+    // Validar si tiene beneficiarios asignados
+    if (claseToDelete.todosLosEstudiantes.length > 0) {
+      setSnackbar({
+        open: true,
+        message: "No se puede eliminar una clase con beneficiarios asignados",
+        severity: "warning",
+      });
+      setConfirmDialogOpen(false);
+      return;
+    }
 
     try {
       await axios.delete(`http://localhost:3000/api/programacion_de_clases/${claseToDelete.id}`)
@@ -309,7 +397,7 @@ const ProgramacionClases = () => {
     if (!selectedClase || !cancelMotivo.trim()) return
 
     try {
-      await axios.put(`http://localhost:3000/api/programacion_de_clases/${selectedClase.id}`, {
+      await axios.patch(`http://localhost:3000/api/programacion_de_clases/${selectedClase.id}/estado`, {
         estado: "cancelada",
         motivo: cancelMotivo.trim(),
       })
@@ -330,6 +418,93 @@ const ProgramacionClases = () => {
       setCancelDialogOpen(false)
       setSelectedClase(null)
       setCancelMotivo("")
+      setDetailDialogOpen(false)
+    }
+  }
+
+  // ✅ NUEVA FUNCIÓN: Confirmar asistencia
+  const handleConfirmAttendance = async () => {
+    if (!selectedClase) return
+
+    try {
+      // Preparar los datos de asistencia para el endpoint
+      const asistenciasParaActualizar = Object.entries(attendanceData).map(([ventaId, data]) => ({
+        ventaId,
+        estado: data.asistio ? 'asistio' : 'no_asistio',
+        motivo: data.motivo || null
+      }))
+
+      console.log("📤 Datos de asistencia a enviar:", {
+        programacionClaseId: selectedClase.id,
+        asistencias: asistenciasParaActualizar
+      })
+
+      // ✅ SOLO REGISTRAR ASISTENCIAS - NO CAMBIAR ESTADO DE CLASE
+      console.log("🔄 Registrando asistencias...");
+      const asistenciaUrl = `http://localhost:3000/api/asistencias/programacion/${selectedClase.id}/bulk`;
+      console.log("🌐 URL de asistencia:", asistenciaUrl);
+      console.log("📋 Datos a enviar a asistencia:", { asistencias: asistenciasParaActualizar });
+      
+      const response = await axios.put(
+        asistenciaUrl,
+        { asistencias: asistenciasParaActualizar }
+      )
+
+      console.log("✅ Respuesta del servidor (asistencias):", response.data)
+
+      // ✅ AUTOMÁTICO: Marcar clase como ejecutada al registrar asistencia
+      console.log("🔄 Marcando clase como ejecutada automáticamente...");
+      const estadoUrl = `http://localhost:3000/api/programacion_de_clases/${selectedClase.id}/estado`;
+      console.log("🌐 URL de estado:", estadoUrl);
+      console.log("📋 Datos a enviar a estado:", { estado: "ejecutada" });
+      
+      try {
+        await axios.patch(estadoUrl, {
+          estado: "ejecutada"
+        })
+        console.log("✅ Clase marcada como ejecutada");
+        await reloadAulas(); // Recargar aulas para liberar el aula
+      } catch (error) {
+        console.error("⚠️ Error al marcar clase como ejecutada:", error)
+        console.error("⚠️ URL que falló:", error.config?.url)
+        console.error("⚠️ Método que falló:", error.config?.method)
+        console.error("⚠️ Datos enviados:", error.config?.data)
+        console.error("⚠️ Respuesta del error:", error.response?.data)
+        // No fallar todo el proceso si esto falla
+      }
+
+      await reloadClases()
+      setSnackbar({
+        open: true,
+        message: "Asistencia registrada correctamente",
+        severity: "success",
+      })
+    } catch (error) {
+      console.error("❌ Error al registrar asistencia:", error)
+      console.error("❌ URL que falló:", error.config?.url)
+      console.error("❌ Método que falló:", error.config?.method)
+      console.error("❌ Datos enviados:", error.config?.data)
+      console.error("❌ Respuesta del error:", error.response?.data)
+      console.error("❌ Status del error:", error.response?.status)
+      
+      console.error("📋 Error en registro de asistencias - Datos enviados:", {
+        programacionClaseId: selectedClase.id,
+        asistencias: Object.entries(attendanceData).map(([ventaId, data]) => ({
+          ventaId,
+          estado: data.asistio ? 'asistio' : 'no_asistio',
+          motivo: data.motivo || null
+        }))
+      })
+      
+      setSnackbar({
+        open: true,
+        message: `Error al registrar asistencias: ${error.response?.data?.message || error.message}`,
+        severity: "error",
+      })
+    } finally {
+      setAttendanceDialogOpen(false)
+      setSelectedClase(null)
+      setAttendanceData({})
       setDetailDialogOpen(false)
     }
   }
@@ -370,12 +545,30 @@ const ProgramacionClases = () => {
       console.log("📤 Enviando nueva clase al backend:", nuevaClase)
 
       // VALIDAR DATOS ANTES DE ENVIAR
-      if (!nuevaClase.venta || !nuevaClase.programacionProfesor || !nuevaClase.especialidad) {
-        throw new Error("Faltan datos requeridos para crear la clase")
+      if (!nuevaClase.programacionProfesor) {
+        throw new Error("El profesor es requerido")
+      }
+      if (!nuevaClase.dia || !nuevaClase.horaInicio || !nuevaClase.horaFin) {
+        throw new Error("El horario es requerido (día y horas)")
+      }
+      if (!nuevaClase.especialidad) {
+        throw new Error("La especialidad es requerida")
+      }
+      if (!nuevaClase.beneficiarios?.length) {
+        throw new Error("Al menos un beneficiario es requerido")
+      }
+      if (!nuevaClase.aula) {
+        throw new Error("El aula es requerida")
       }
 
       const response = await axios.post("http://localhost:3000/api/programacion_de_clases", nuevaClase)
       console.log("✅ Respuesta del servidor:", response.data)
+
+      // ✅ ACTUALIZADO: Los registros de asistencia se crearán solo al registrar la asistencia
+      // No se crean automáticamente al programar la clase
+
+      // Agrega la clase recién creada a la lista local inmediatamente
+      setClases((prev) => [response.data, ...prev])
 
       await reloadClases()
       setSnackbar({
@@ -405,6 +598,41 @@ const ProgramacionClases = () => {
     }
   }
 
+  // ✅ NUEVA FUNCIÓN: Recargar aulas
+  const reloadAulas = async () => {
+    try {
+      const aulasResponse = await axios.get("http://localhost:3000/api/aulas")
+      // Filtrar aulas activas y disponibles
+      const aulasActivas = aulasResponse.data.filter((a) => a.estado === "Activo" || a.estado === "Disponible")
+      setAulas(aulasActivas) // This state is not defined in the original file, so this line is commented out.
+    } catch (error) {
+      console.error("Error al recargar aulas:", error)
+    }
+  }
+
+  // Nuevo handler para guardar beneficiarios en edición
+  const handleEditSubmit = async (nuevaClase) => {
+    try {
+      await axios.put(`http://localhost:3000/api/programacion_de_clases/${editingClase.id}`, {
+        beneficiarios: nuevaClase.beneficiarios, // array de _id de venta
+        // Puedes agregar otros campos si quieres permitir editarlos
+      });
+      await reloadClases();
+      setSnackbar({
+        open: true,
+        message: 'Beneficiarios actualizados correctamente',
+        severity: 'success',
+      });
+      setEditDialogOpen(false);
+    } catch (error) {
+      setSnackbar({
+        open: true,
+        message: 'Error al actualizar beneficiarios',
+        severity: 'error',
+      });
+    }
+  };
+
   // Vista semanal con scroll mejorado
   const renderWeekView = () => (
     <Box sx={{ height: "100%", display: "flex", flexDirection: "column", overflow: "hidden" }}>
@@ -413,24 +641,24 @@ const ProgramacionClases = () => {
         sx={{
           display: "grid",
           gridTemplateColumns: "120px repeat(7, 1fr)",
-          bgcolor: "#0455a2",
+          bgcolor: theme.palette.primary.main,
           color: "white",
-          borderBottom: "2px solid #023660",
+          borderBottom: `2px solid ${theme.palette.primary.dark}`,
           position: "sticky",
           top: 0,
           zIndex: 10,
-          boxShadow: "0 2px 8px rgba(0,0,0,0.15)",
+          boxShadow: theme.shadows[3],
         }}
       >
         <Box
           sx={{
             p: 1.5,
-            borderRight: "1px solid rgba(255,255,255,0.2)",
+            borderRight: `1px solid ${alpha(theme.palette.common.white, 0.2)}`,
             fontWeight: "bold",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            bgcolor: "#0455a2",
+            bgcolor: theme.palette.primary.main,
           }}
         >
           <TimeIcon sx={{ mr: 0.5, fontSize: 18 }} />
@@ -438,139 +666,30 @@ const ProgramacionClases = () => {
             Horarios
           </Typography>
         </Box>
-        {/* TÍTULOS DE LOS DÍAS */}
-        <Box
-          sx={{
-            p: 1.5,
-            textAlign: "center",
-            borderRight: "1px solid rgba(255,255,255,0.2)",
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            bgcolor: "#0455a2",
-          }}
-        >
-          <Typography variant="subtitle1" sx={{ fontWeight: 700, fontSize: "0.9rem", mb: 0.3 }}>
-            Lunes
-          </Typography>
-          <Typography variant="caption" sx={{ opacity: 0.8, fontSize: "0.65rem" }}>
-            {moment().startOf("week").add(1, "day").format("DD/MM")}
-          </Typography>
-        </Box>
-        <Box
-          sx={{
-            p: 1.5,
-            textAlign: "center",
-            borderRight: "1px solid rgba(255,255,255,0.2)",
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            bgcolor: "#0455a2",
-          }}
-        >
-          <Typography variant="subtitle1" sx={{ fontWeight: 700, fontSize: "0.9rem", mb: 0.3 }}>
-            Martes
-          </Typography>
-          <Typography variant="caption" sx={{ opacity: 0.8, fontSize: "0.65rem" }}>
-            {moment().startOf("week").add(2, "day").format("DD/MM")}
-          </Typography>
-        </Box>
-        <Box
-          sx={{
-            p: 1.5,
-            textAlign: "center",
-            borderRight: "1px solid rgba(255,255,255,0.2)",
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            bgcolor: "#0455a2",
-          }}
-        >
-          <Typography variant="subtitle1" sx={{ fontWeight: 700, fontSize: "0.9rem", mb: 0.3 }}>
-            Miércoles
-          </Typography>
-          <Typography variant="caption" sx={{ opacity: 0.8, fontSize: "0.65rem" }}>
-            {moment().startOf("week").add(3, "day").format("DD/MM")}
-          </Typography>
-        </Box>
-        <Box
-          sx={{
-            p: 1.5,
-            textAlign: "center",
-            borderRight: "1px solid rgba(255,255,255,0.2)",
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            bgcolor: "#0455a2",
-          }}
-        >
-          <Typography variant="subtitle1" sx={{ fontWeight: 700, fontSize: "0.9rem", mb: 0.3 }}>
-            Jueves
-          </Typography>
-          <Typography variant="caption" sx={{ opacity: 0.8, fontSize: "0.65rem" }}>
-            {moment().startOf("week").add(4, "day").format("DD/MM")}
-          </Typography>
-        </Box>
-        <Box
-          sx={{
-            p: 1.5,
-            textAlign: "center",
-            borderRight: "1px solid rgba(255,255,255,0.2)",
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            bgcolor: "#0455a2",
-          }}
-        >
-          <Typography variant="subtitle1" sx={{ fontWeight: 700, fontSize: "0.9rem", mb: 0.3 }}>
-            Viernes
-          </Typography>
-          <Typography variant="caption" sx={{ opacity: 0.8, fontSize: "0.65rem" }}>
-            {moment().startOf("week").add(5, "day").format("DD/MM")}
-          </Typography>
-        </Box>
-        <Box
-          sx={{
-            p: 1.5,
-            textAlign: "center",
-            borderRight: "1px solid rgba(255,255,255,0.2)",
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            bgcolor: "#0455a2",
-          }}
-        >
-          <Typography variant="subtitle1" sx={{ fontWeight: 700, fontSize: "0.9rem", mb: 0.3 }}>
-            Sábado
-          </Typography>
-          <Typography variant="caption" sx={{ opacity: 0.8, fontSize: "0.65rem" }}>
-            {moment().startOf("week").add(6, "day").format("DD/MM")}
-          </Typography>
-        </Box>
-        <Box
-          sx={{
-            p: 1.5,
-            textAlign: "center",
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            bgcolor: "#0455a2",
-          }}
-        >
-          <Typography variant="subtitle1" sx={{ fontWeight: 700, fontSize: "0.85rem", mb: 0.3 }}>
-            Domingo
-          </Typography>
-          <Typography variant="caption" sx={{ opacity: 0.8, fontSize: "0.65rem" }}>
-            {moment().startOf("week").add(7, "day").format("DD/MM")}
-          </Typography>
-        </Box>
+
+        {/* Actualizar los estilos de los días de la semana */}
+        {diasSemana.map((dia, index) => (
+          <Box
+            key={dia}
+            sx={{
+              p: 1.5,
+              textAlign: "center",
+              borderRight: `1px solid ${alpha(theme.palette.common.white, 0.2)}`,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              bgcolor: theme.palette.primary.main,
+            }}
+          >
+            <Typography variant="subtitle1" sx={{ fontWeight: 700, fontSize: "0.9rem", mb: 0.3 }}>
+              {dia}
+            </Typography>
+            <Typography variant="caption" sx={{ opacity: 0.8, fontSize: "0.65rem" }}>
+              {moment().startOf("week").add(index + 1, "day").format("DD/MM")}
+            </Typography>
+          </Box>
+        ))}
       </Box>
 
       {/* Filas con scroll oculto y líneas unidas */}
@@ -578,7 +697,6 @@ const ProgramacionClases = () => {
         sx={{
           flexGrow: 1,
           overflow: "auto",
-          // OCULTAR SCROLLBARS
           "&::-webkit-scrollbar": {
             display: "none",
           },
@@ -595,10 +713,10 @@ const ProgramacionClases = () => {
                 sx={{
                   display: "grid",
                   gridTemplateColumns: "120px repeat(7, 1fr)",
-                  borderBottom: "1px solid #e0e0e0",
-                  minHeight: "80px", // Reducir altura para líneas más juntas
+                  borderBottom: `1px solid ${theme.palette.divider}`,
+                  minHeight: "80px",
                   "&:hover": {
-                    bgcolor: alpha("#f0f7ff", 0.5),
+                    bgcolor: alpha(theme.palette.primary.main, 0.05),
                     transition: "all 0.2s ease",
                   },
                 }}
@@ -606,19 +724,19 @@ const ProgramacionClases = () => {
                 <Box
                   sx={{
                     p: 1.5,
-                    borderRight: "1px solid #0455a2",
+                    borderRight: `1px solid ${theme.palette.primary.main}`,
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    bgcolor: isEvenRow ? "#f8f9fa" : "#ffffff",
+                    bgcolor: isEvenRow ? alpha(theme.palette.background.default, 0.5) : theme.palette.background.paper,
                     position: "sticky",
                     left: 0,
                     zIndex: 1,
-                    boxShadow: "1px 0 3px rgba(0,0,0,0.05)",
+                    boxShadow: theme.shadows[1],
                   }}
                 >
                   <Box sx={{ textAlign: "center" }}>
-                    <Typography variant="body2" sx={{ fontWeight: 600, color: "#0455a2", fontSize: "0.85rem" }}>
+                    <Typography variant="body2" sx={{ fontWeight: 600, color: theme.palette.primary.main, fontSize: "0.85rem" }}>
                       {hora.split(" - ")[0]}
                     </Typography>
                     <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 500, fontSize: "0.7rem" }}>
@@ -626,146 +744,199 @@ const ProgramacionClases = () => {
                     </Typography>
                   </Box>
                 </Box>
+
+                {/* Celdas de días */}
                 {diasSemana.map((dia) => {
-                  const clase = clasesPorDiaHora[`${dia}-${hora}`]
-                  const tieneClase = !!clase
-                  const numBeneficiarios = clase?.totalBeneficiarios || 0
+                  // Agrupación y orden seguro para evitar errores de redeclaración
+                  const key = `${dia}-${hora}`
+                  const clasesEnCelda = Array.isArray(clasesPorDiaHora[key]) ? clasesPorDiaHora[key] : []
+                  const tieneClase = clasesEnCelda.length > 0
+                  const clasesOrdenadas = tieneClase ? [...clasesEnCelda].sort((a, b) => b.totalBeneficiarios - a.totalBeneficiarios) : []
+                  const clasePrincipal = clasesOrdenadas[0] || null
+                  const numBeneficiarios = clasePrincipal?.totalBeneficiarios || 0
 
                   return (
                     <Box
                       key={`${hora}-${dia}`}
                       sx={{
                         p: 1,
-                        borderRight: "1px solid #e0e0e0",
+                        borderRight: `1px solid ${theme.palette.divider}`,
                         height: "100%",
-                        minHeight: "80px", // Reducir altura
+                        minHeight: "80px",
                         position: "relative",
-                        bgcolor: isEvenRow ? "#fafbfc" : "#ffffff",
+                        bgcolor: isEvenRow ? alpha(theme.palette.background.default, 0.5) : theme.palette.background.paper,
                       }}
                     >
-                      {tieneClase ? (
-                        <Paper
-                          elevation={0}
-                          sx={{
-                            height: "100%",
-                            p: 1,
-                            bgcolor: alpha(getClassColor(clase.especialidad), 0.15),
-                            borderLeft: `4px solid ${getClassColor(clase.especialidad)}`,
-                            borderRadius: "6px",
-                            display: "flex",
-                            flexDirection: "column",
-                            justifyContent: "space-between",
-                            transition: "all 0.2s ease",
-                            position: "relative",
-                            cursor: "pointer",
-                            "&:hover": {
-                              bgcolor: alpha(getClassColor(clase.especialidad), 0.25),
-                              transform: "translateY(-2px)",
-                              boxShadow: "0 4px 12px rgba(0,0,0,0.1)",
-                            },
-                          }}
-                          onClick={() => {
-                            setSelectedClase(clase)
-                            setDetailDialogOpen(true)
-                          }}
-                        >
-                          <Typography variant="subtitle2" sx={{ fontWeight: "bold", mb: 0.3, fontSize: "0.8rem" }}>
-                            {clase.especialidad}
-                          </Typography>
-                          <Box sx={{ display: "flex", flexDirection: "column", gap: 0.3 }}>
-                            <Typography
-                              variant="caption"
-                              sx={{ display: "flex", alignItems: "center", gap: 0.3, fontSize: "0.7rem" }}
-                            >
-                              <PersonIcon fontSize="inherit" />
-                              {clase.profesor}
-                            </Typography>
-                            <Typography
-                              variant="caption"
-                              sx={{ display: "flex", alignItems: "center", gap: 0.3, fontSize: "0.7rem" }}
-                            >
-                              <GroupIcon fontSize="inherit" />
-                              <Badge
-                                badgeContent={numBeneficiarios}
-                                color="primary"
-                                sx={{ "& .MuiBadge-badge": { fontSize: "0.55rem", height: 12, minWidth: 12 } }}
-                              >
-                                <Typography variant="caption" sx={{ fontSize: "0.7rem" }}>
-                                  Estudiantes
-                                </Typography>
-                              </Badge>
-                            </Typography>
-                          </Box>
-                          <Box sx={{ display: "flex", justifyContent: "flex-end", mt: 0.5, gap: 0.3 }}>
-                            <IconButton
-                              size="small"
-                              color="primary"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                handleEditClase(clase)
-                              }}
-                              sx={{
-                                p: 0.3,
-                                "&:hover": {
-                                  bgcolor: alpha("#2196f3", 0.1),
-                                },
-                              }}
-                            >
-                              <EditIcon sx={{ fontSize: 14 }} />
-                            </IconButton>
-                            <IconButton
-                              size="small"
-                              color="warning"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                handleCancelClase(clase)
-                              }}
-                              sx={{
-                                p: 0.3,
-                                "&:hover": {
-                                  bgcolor: alpha("#ff9800", 0.1),
-                                },
-                              }}
-                            >
-                              <CancelIcon sx={{ fontSize: 14 }} />
-                            </IconButton>
-                            <IconButton
-                              size="small"
-                              color="error"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                handleDeleteClase(clase)
-                              }}
-                              sx={{
-                                p: 0.3,
-                                "&:hover": {
-                                  bgcolor: alpha("#f44336", 0.1),
-                                },
-                              }}
-                            >
-                              <DeleteIcon sx={{ fontSize: 14 }} />
-                            </IconButton>
-                          </Box>
-                          <Box
+                      {tieneClase && clasePrincipal ? (
+                        <Box sx={{ position: "relative", height: "100%" }}>
+                          {/* Menú para múltiples programaciones */}
+                          {clasesOrdenadas.length > 1 && (
+                            <Box sx={{ position: "absolute", top: 4, right: 4, zIndex: 2 }}>
+                              <Tooltip title="Ver todas las programaciones de este horario">
+                                <Chip
+                                  label={`+${clasesOrdenadas.length - 1}`}
+                                  size="small"
+                                  color="primary"
+                                  sx={{ fontSize: "0.7rem", height: 18, cursor: "pointer" }}
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    setMultiClases(clasesOrdenadas)
+                                    setMultiClasesDia(dia)
+                                    setMultiClasesHora(hora)
+                                    setMultiClaseDialogOpen(true)
+                                  }}
+                                />
+                              </Tooltip>
+                            </Box>
+                          )}
+                          <Paper
+                            elevation={0}
                             sx={{
-                              position: "absolute",
-                              top: 3,
-                              right: 3,
-                              width: 8,
-                              height: 8,
-                              borderRadius: "50%",
-                              bgcolor:
-                                clase.estado === "ejecutada"
-                                  ? "#4caf50"
-                                  : clase.estado === "cancelada"
-                                    ? "#f44336"
-                                    : clase.estado === "programada"
-                                      ? "#2196f3"
-                                      : "#ffc107",
-                              boxShadow: "0 1px 3px rgba(0,0,0,0.2)",
+                              height: "100%",
+                              p: 1,
+                              bgcolor: clasePrincipal.estado === "cancelada"
+                                ? alpha(theme.palette.grey[500], 0.15)
+                                : alpha(getClassColor(clasePrincipal.especialidad), 0.15),
+                              borderLeft: `4px solid ${clasePrincipal.estado === "cancelada" ? theme.palette.grey[500] : getClassColor(clasePrincipal.especialidad)}`,
+                              borderRadius: "6px",
+                              display: "flex",
+                              flexDirection: "column",
+                              justifyContent: "space-between",
+                              transition: "all 0.2s ease",
+                              position: "relative",
+                              cursor: "pointer",
+                              opacity: clasePrincipal.estado === "cancelada" ? 0.7 : 1,
+                              "&:hover": {
+                                bgcolor: clasePrincipal.estado === "cancelada"
+                                  ? alpha(theme.palette.grey[500], 0.25)
+                                  : alpha(getClassColor(clasePrincipal.especialidad), 0.25),
+                                transform: clasePrincipal.estado === "cancelada" ? "none" : "translateY(-2px)",
+                                boxShadow: clasePrincipal.estado === "cancelada" ? "none" : theme.shadows[4],
+                              },
                             }}
-                          />
-                        </Paper>
+                            onClick={() => {
+                              setSelectedClase(clasePrincipal)
+                              setDetailDialogOpen(true)
+                            }}
+                          >
+                            <Typography variant="subtitle2" sx={{ fontWeight: "bold", mb: 0.3, fontSize: "0.8rem" }}>
+                              {clasePrincipal.especialidad}
+                              {clasePrincipal.estado === "cancelada" && (
+                                <Chip
+                                  label="CANCELADA"
+                                  size="small"
+                                  color="error"
+                                  sx={{
+                                    ml: 0.5,
+                                    fontSize: "0.6rem",
+                                    height: 16,
+                                    "& .MuiChip-label": { px: 0.5 },
+                                  }}
+                                />
+                              )}
+                            </Typography>
+                            <Box sx={{ display: "flex", flexDirection: "column", gap: 0.3 }}>
+                              <Typography
+                                variant="caption"
+                                sx={{ display: "flex", alignItems: "center", gap: 0.3, fontSize: "0.7rem" }}
+                              >
+                                <PersonIcon fontSize="inherit" />
+                                {clasePrincipal.profesor}
+                              </Typography>
+                              <Typography
+                                variant="caption"
+                                sx={{ display: "flex", alignItems: "center", gap: 0.3, fontSize: "0.7rem" }}
+                              >
+                                <GroupIcon fontSize="inherit" />
+                                <Badge
+                                  badgeContent={numBeneficiarios}
+                                  color="primary"
+                                  sx={{ "& .MuiBadge-badge": { fontSize: "0.55rem", height: 12, minWidth: 12 } }}
+                                >
+                                  <Typography variant="caption" sx={{ fontSize: "0.7rem" }}>
+                                    Beneficiarios
+                                  </Typography>
+                                </Badge>
+                              </Typography>
+                            </Box>
+                            <Box sx={{ display: "flex", justifyContent: "flex-end", mt: 0.5, gap: 0.3 }}>
+                              <IconButton
+                                size="small"
+                                color="warning"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  handleCancelClase(clasePrincipal)
+                                }}
+                                disabled={clasePrincipal.estado === "cancelada"}
+                                sx={{
+                                  p: 0.3,
+                                  "&:hover": {
+                                    bgcolor: clasePrincipal.estado === "cancelada" ? "transparent" : alpha("#ff9800", 0.1),
+                                  },
+                                  opacity: clasePrincipal.estado === "cancelada" ? 0.3 : 1,
+                                }}
+                              >
+                                <CancelIcon sx={{ fontSize: 14 }} />
+                              </IconButton>
+                              {/* Icono de edición */}
+                              <IconButton
+                                size="small"
+                                color="primary"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  handleEditClase(clasePrincipal)
+                                }}
+                                disabled={clasePrincipal.estado === "cancelada"}
+                                sx={{
+                                  p: 0.3,
+                                  "&:hover": {
+                                    bgcolor: clasePrincipal.estado === "cancelada" ? "transparent" : alpha("#1976d2", 0.1),
+                                  },
+                                  opacity: clasePrincipal.estado === "cancelada" ? 0.3 : 1,
+                                }}
+                              >
+                                <EditIcon sx={{ fontSize: 14 }} />
+                              </IconButton>
+                              <IconButton
+                                size="small"
+                                color="error"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  handleDeleteClase(clasePrincipal)
+                                }}
+                                disabled={clasePrincipal.estado === "cancelada"}
+                                sx={{
+                                  p: 0.3,
+                                  "&:hover": {
+                                    bgcolor: clasePrincipal.estado === "cancelada" ? "transparent" : alpha("#f44336", 0.1),
+                                  },
+                                  opacity: clasePrincipal.estado === "cancelada" ? 0.3 : 1,
+                                }}
+                              >
+                                <DeleteIcon sx={{ fontSize: 14 }} />
+                              </IconButton>
+                            </Box>
+                            <Box
+                              sx={{
+                                position: "absolute",
+                                top: 3,
+                                right: 3,
+                                width: 8,
+                                height: 8,
+                                borderRadius: "50%",
+                                bgcolor:
+                                  clasePrincipal.estado === "ejecutada"
+                                    ? "#4caf50"
+                                    : clasePrincipal.estado === "cancelada"
+                                      ? "#f44336"
+                                      : clasePrincipal.estado === "programada"
+                                        ? "#2196f3"
+                                        : "#ffc107",
+                                boxShadow: "0 1px 3px rgba(0,0,0,0.2)",
+                              }}
+                            />
+                          </Paper>
+                        </Box>
                       ) : (
                         <Box
                           sx={{
@@ -777,7 +948,7 @@ const ProgramacionClases = () => {
                             transition: "all 0.2s ease",
                             "&:hover": {
                               opacity: 0.8,
-                              bgcolor: alpha("#0455a2", 0.05),
+                              bgcolor: alpha(theme.palette.primary.main, 0.05),
                               borderRadius: "6px",
                             },
                           }}
@@ -788,7 +959,7 @@ const ProgramacionClases = () => {
                               onClick={() => setSchedulerOpen(true)}
                               sx={{
                                 "&:hover": {
-                                  bgcolor: alpha("#0455a2", 0.1),
+                                  bgcolor: alpha(theme.palette.primary.main, 0.1),
                                 },
                               }}
                             >
@@ -823,9 +994,6 @@ const ProgramacionClases = () => {
       >
         <Typography variant="h5" component="h1" sx={{ fontWeight: 500 }}>
           Programación de Clases
-          <Typography variant="caption" display="block" color="text.secondary">
-            Mostrando solo clases con estudiantes asignados
-          </Typography>
         </Typography>
         <Box sx={{ display: "flex", gap: 1 }}>
           <TextField
@@ -859,7 +1027,7 @@ const ProgramacionClases = () => {
         </Box>
       </Box>
 
-      {/* Barra de navegación */}
+      {/* Barra de navegación simplificada */}
       <Box
         sx={{
           display: "flex",
@@ -872,9 +1040,6 @@ const ProgramacionClases = () => {
         }}
       >
         <Box sx={{ display: "flex", alignItems: "center" }}>
-          <IconButton onClick={() => setDate(moment(date).subtract(7, "days").toDate())} size="small">
-            <ArrowBackIcon fontSize="small" />
-          </IconButton>
           <Button
             variant="text"
             onClick={() => setDate(new Date())}
@@ -888,44 +1053,10 @@ const ProgramacionClases = () => {
           >
             Hoy
           </Button>
-          <IconButton onClick={() => setDate(moment(date).add(7, "days").toDate())} size="small">
-            <ArrowForwardIcon fontSize="small" />
-          </IconButton>
-          <Typography sx={{ ml: 1, fontSize: "1.125rem", fontWeight: 400 }}>
-            {moment(date).format("MMMM YYYY")}
-          </Typography>
         </Box>
         <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-          <Chip label={`${filteredClases.length} clases activas`} color="primary" variant="outlined" size="small" />
-          <IconButton size="small" onClick={() => setIsSearchVisible(!isSearchVisible)}>
-            <FilterAltIcon fontSize="small" />
-          </IconButton>
+          <Chip label={`${filteredClases.length} clases`} color="primary" variant="outlined" size="small" />
         </Box>
-      </Box>
-
-      {/* Campo de búsqueda avanzado */}
-      <Box
-        sx={{
-          mb: 2,
-          px: 1,
-          display: isSearchVisible ? "block" : "none",
-        }}
-      >
-        <TextField
-          placeholder="Filtrar por profesor, beneficiario o especialidad..."
-          size="small"
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          fullWidth
-          variant="outlined"
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <SearchIcon fontSize="small" />
-              </InputAdornment>
-            ),
-          }}
-        />
       </Box>
 
       {/* Contenido principal */}
@@ -952,8 +1083,8 @@ const ProgramacionClases = () => {
         )}
       </Paper>
 
-      {/* Modal detalle */}
-      <Dialog open={detailDialogOpen} onClose={() => setDetailDialogOpen(false)} maxWidth="sm" fullWidth>
+      {/* ✅ MODAL DETALLE MEJORADO - Mostrar todos los beneficiarios */}
+      <Dialog open={detailDialogOpen} onClose={() => setDetailDialogOpen(false)} maxWidth="md" fullWidth>
         {selectedClase && (
           <>
             <DialogTitle
@@ -996,33 +1127,52 @@ const ProgramacionClases = () => {
                     <strong>Profesor:</strong> {selectedClase.profesor}
                   </Typography>
                 </Grid>
+
+                {/* ✅ MOSTRAR TODOS LOS BENEFICIARIOS */}
                 <Grid item xs={12}>
-                  <Typography variant="body2" sx={{ display: "flex", alignItems: "center", gap: 0.5, mb: 1 }}>
+                  <Typography variant="body2" sx={{ display: "flex", alignItems: "center", gap: 0.5, mb: 2 }}>
                     <GroupIcon fontSize="inherit" />
-                    <strong>Estudiantes ({selectedClase.totalBeneficiarios}):</strong>
+                    <strong>Beneficiarios ({selectedClase.totalBeneficiarios}):</strong>
                   </Typography>
-                  <Box sx={{ ml: 3 }}>
-                    {selectedClase.beneficiarios.map((beneficiario, index) => (
-                      <Typography key={index} variant="body2" sx={{ mb: 0.5 }}>
-                        • {beneficiario} {index === 0 && "(Principal)"}
-                      </Typography>
+                  <List dense sx={{ bgcolor: "#f8f9fa", borderRadius: 1, maxHeight: 200, overflow: "auto" }}>
+                    {Array.isArray(selectedClase?.todosLosEstudiantes) && selectedClase.todosLosEstudiantes.map((estudiante, index) => (
+                      <ListItem key={index} sx={{ py: 0.5 }}>
+                        <ListItemIcon sx={{ minWidth: 30 }}>
+                          <PersonIcon
+                            fontSize="small"
+                            color={estudiante.tipo === "Beneficiario" ? "primary" : "secondary"}
+                          />
+                        </ListItemIcon>
+                        <ListItemText
+                          primary={estudiante.nombre}
+                          secondary={`${estudiante.tipo} - ${estudiante.codigoVenta}`}
+                          primaryTypographyProps={{ fontSize: "0.9rem" }}
+                          secondaryTypographyProps={{ fontSize: "0.75rem" }}
+                        />
+                        {estudiante.tipo === "Beneficiario" && (
+                          <Chip label="Beneficiario" size="small" color="primary" sx={{ ml: 1 }} />
+                        )}
+                      </ListItem>
                     ))}
-                  </Box>
+                  </List>
                 </Grid>
+
                 <Grid item xs={12}>
-                  <Chip
-                    label={selectedClase.estado.charAt(0).toUpperCase() + selectedClase.estado.slice(1)}
-                    color={
-                      selectedClase.estado === "ejecutada"
-                        ? "success"
-                        : selectedClase.estado === "cancelada"
-                          ? "error"
-                          : selectedClase.estado === "programada"
-                            ? "info"
-                            : "default"
-                    }
-                    sx={{ mb: 2 }}
-                  />
+                  {selectedClase?.estado && (
+                    <Chip
+                      label={selectedClase.estado.charAt(0).toUpperCase() + selectedClase.estado.slice(1)}
+                      color={
+                        selectedClase.estado === "ejecutada"
+                          ? "success"
+                          : selectedClase.estado === "cancelada"
+                            ? "error"
+                            : selectedClase.estado === "programada"
+                              ? "info"
+                              : "default"
+                      }
+                      sx={{ mb: 2 }}
+                    />
+                  )}
                 </Grid>
                 {selectedClase.observaciones && (
                   <Grid item xs={12}>
@@ -1041,32 +1191,21 @@ const ProgramacionClases = () => {
               </Grid>
             </DialogContent>
             <DialogActions sx={{ p: 2 }}>
+              {/* ✅ SOLO BOTÓN DE ASISTENCIA */}
               <Button
-                variant="outlined"
-                color="primary"
-                startIcon={<EditIcon />}
-                onClick={() => handleEditClase(selectedClase)}
-                sx={{ mr: 1 }}
+                variant="contained"
+                startIcon={<AssignmentIcon />}
+                onClick={() => handleAttendanceClase(selectedClase)}
+                disabled={selectedClase.estado === "cancelada"}
+                sx={{
+                  backgroundColor: selectedClase.estado === "cancelada" ? "#9e9e9e" : "#4caf50",
+                  "&:hover": {
+                    backgroundColor: selectedClase.estado === "cancelada" ? "#9e9e9e" : "#388e3c",
+                  },
+                  mr: 1,
+                }}
               >
-                Editar
-              </Button>
-              <Button
-                variant="outlined"
-                color="warning"
-                startIcon={<CancelIcon />}
-                onClick={() => handleCancelClase(selectedClase)}
-                sx={{ mr: 1 }}
-              >
-                Cancelar
-              </Button>
-              <Button
-                variant="outlined"
-                color="error"
-                startIcon={<DeleteIcon />}
-                onClick={() => handleDeleteClase(selectedClase)}
-                sx={{ mr: 1 }}
-              >
-                Eliminar
+                {selectedClase.estado === "cancelada" ? "Clase Cancelada" : "Registrar Asistencia"}
               </Button>
               <Button
                 variant="contained"
@@ -1085,65 +1224,134 @@ const ProgramacionClases = () => {
         )}
       </Dialog>
 
-      {/* Modal editar clase */}
-      <Dialog open={editDialogOpen} onClose={() => setEditDialogOpen(false)} maxWidth="sm" fullWidth>
-        <DialogTitle sx={{ bgcolor: "#0455a2", color: "white" }}>
+      {/* ✅ NUEVO MODAL DE ASISTENCIA */}
+      <Dialog open={attendanceDialogOpen} onClose={() => setAttendanceDialogOpen(false)} maxWidth="md" fullWidth>
+        <DialogTitle sx={{ bgcolor: "#4caf50", color: "white" }}>
           <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-            <EditIcon />
-            Editar Clase
+            <AssignmentIcon />
+            Registrar Asistencia
           </Box>
         </DialogTitle>
         <DialogContent sx={{ mt: 2 }}>
-          {editingClase && (
-            <Grid container spacing={2}>
-              <Grid item xs={6}>
-                <TextField
-                  label="Hora Inicio"
-                  type="time"
-                  value={editingClase.horaInicio}
-                  onChange={(e) => setEditingClase({ ...editingClase, horaInicio: e.target.value })}
-                  fullWidth
-                  InputLabelProps={{ shrink: true }}
-                />
-              </Grid>
-              <Grid item xs={6}>
-                <TextField
-                  label="Hora Fin"
-                  type="time"
-                  value={editingClase.horaFin}
-                  onChange={(e) => setEditingClase({ ...editingClase, horaFin: e.target.value })}
-                  fullWidth
-                  InputLabelProps={{ shrink: true }}
-                />
-              </Grid>
-              <Grid item xs={12}>
-                <TextField
-                  label="Especialidad"
-                  value={editingClase.especialidad}
-                  onChange={(e) => setEditingClase({ ...editingClase, especialidad: e.target.value })}
-                  fullWidth
-                />
-              </Grid>
-              <Grid item xs={12}>
-                <TextField
-                  label="Observaciones"
-                  value={editingClase.observaciones || ""}
-                  onChange={(e) => setEditingClase({ ...editingClase, observaciones: e.target.value })}
-                  fullWidth
-                  multiline
-                  rows={3}
-                />
-              </Grid>
-            </Grid>
+          {selectedClase && (
+            <>
+              <Typography variant="body1" sx={{ mb: 2 }}>
+                <strong>Clase:</strong> {selectedClase.especialidad}
+              </Typography>
+              <Typography variant="body2" sx={{ mb: 3 }}>
+                <strong>Horario:</strong> {selectedClase.dia} - {selectedClase.hora}
+              </Typography>
+
+              <Divider sx={{ mb: 2 }} />
+
+              <Typography variant="h6" sx={{ mb: 2 }}>
+                Marcar asistencia de beneficiarios:
+              </Typography>
+
+              <Box sx={{ maxHeight: 400, overflow: "auto" }}>
+                {selectedClase.todosLosEstudiantes.map((estudiante) => {
+                  const estudianteData = attendanceData[estudiante.id] || { asistio: false, motivo: "" }
+
+                  return (
+                    <Paper key={estudiante.id} sx={{ p: 2, mb: 2, border: "1px solid #e0e0e0" }}>
+                      <Box sx={{ display: "flex", alignItems: "center", mb: 1 }}>
+                        <Checkbox
+                          checked={estudianteData.asistio}
+                          onChange={(e) =>
+                            setAttendanceData((prev) => ({
+                              ...prev,
+                              [estudiante.id]: {
+                                ...prev[estudiante.id],
+                                asistio: e.target.checked,
+                                motivo: e.target.checked ? "" : prev[estudiante.id]?.motivo || "",
+                              },
+                            }))
+                          }
+                          icon={<RadioButtonUncheckedIcon />}
+                          checkedIcon={<CheckCircleIcon />}
+                          sx={{
+                            color: "#4caf50",
+                            "&.Mui-checked": {
+                              color: "#4caf50",
+                            },
+                          }}
+                        />
+                        <Box sx={{ flex: 1, ml: 1 }}>
+                          <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                            {estudiante.nombre}
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary">
+                            {estudiante.tipo} - {estudiante.codigoVenta}
+                          </Typography>
+                          {estudiante.tipo === "Beneficiario" && (
+                            <Chip label="Beneficiario" size="small" color="primary" sx={{ ml: 1 }} />
+                          )}
+                        </Box>
+                        <Chip
+                          label={estudianteData.asistio ? "Asistió" : "No asistió"}
+                          color={estudianteData.asistio ? "success" : "error"}
+                          size="small"
+                        />
+                      </Box>
+
+                      {/* Campo de motivo cuando NO asiste */}
+                      {!estudianteData.asistio && (
+                        <TextField
+                          label="Motivo de inasistencia"
+                          value={estudianteData.motivo}
+                          onChange={(e) =>
+                            setAttendanceData((prev) => ({
+                              ...prev,
+                              [estudiante.id]: {
+                                ...prev[estudiante.id],
+                                motivo: e.target.value,
+                              },
+                            }))
+                          }
+                          fullWidth
+                          size="small"
+                          multiline
+                          rows={2}
+                          placeholder="Ej: Enfermedad, viaje, etc."
+                          sx={{ mt: 1 }}
+                          required={!estudianteData.asistio}
+                        />
+                      )}
+                    </Paper>
+                  )
+                })}
+              </Box>
+            </>
           )}
         </DialogContent>
         <DialogActions sx={{ p: 2 }}>
-          <Button onClick={() => setEditDialogOpen(false)}>Cancelar</Button>
-          <Button variant="contained" startIcon={<SaveIcon />} onClick={handleSaveEdit} sx={{ bgcolor: "#0455a2" }}>
-            Guardar Cambios
+          <Button onClick={() => setAttendanceDialogOpen(false)}>Cancelar</Button>
+          <Button
+            variant="contained"
+            startIcon={<SaveIcon />}
+            onClick={handleConfirmAttendance}
+            sx={{
+              bgcolor: "#4caf50",
+              "&:hover": {
+                bgcolor: "#388e3c",
+              },
+            }}
+          >
+            Guardar Asistencia
           </Button>
         </DialogActions>
       </Dialog>
+
+      {/* Modal editar clase */}
+      {/* Reemplazo el modal de edición por el ClassSchedulerModal en modo edición */}
+      <ClassSchedulerModal
+        isOpen={editDialogOpen}
+        onClose={() => setEditDialogOpen(false)}
+        onSubmit={handleEditSubmit}
+        editMode={true}
+        claseAEditar={editingClase}
+        aulas={aulas} // ✅ PASAR AULAS ACTUALIZADAS
+      />
 
       {/* Modal cancelar clase */}
       <Dialog open={cancelDialogOpen} onClose={() => setCancelDialogOpen(false)} maxWidth="sm" fullWidth>
@@ -1223,14 +1431,140 @@ const ProgramacionClases = () => {
         confirmButtonText="Eliminar"
       />
 
+      {/* ✅ NUEVO MODAL DE MÚLTIPLES CLASES */}
+      <Dialog open={multiClaseDialogOpen} onClose={() => setMultiClaseDialogOpen(false)} maxWidth="md" fullWidth>
+        <DialogTitle sx={{ bgcolor: "#2196f3", color: "white" }}>
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+            <FilterAltIcon />
+            Programaciones de {multiClasesDia} - {multiClasesHora}
+          </Box>
+        </DialogTitle>
+        <DialogContent sx={{ mt: 2 }}>
+          <Grid container spacing={2}>
+            {multiClases.map((clase) => (
+              <Grid item xs={12} key={clase.id}>
+                <Paper
+                  elevation={0}
+                  sx={{
+                    p: 1.5,
+                    borderLeft: `4px solid ${getClassColor(clase.especialidad)}`,
+                    borderRadius: "6px",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    bgcolor: alpha(getClassColor(clase.especialidad), 0.1),
+                    mb: 1,
+                  }}
+                >
+                  <Box>
+                    <Typography variant="subtitle2" sx={{ fontWeight: "bold", fontSize: "0.85rem" }}>
+                      {clase.especialidad}
+                      {clase.estado === "cancelada" && (
+                        <Chip
+                          label="CANCELADA"
+                          size="small"
+                          color="error"
+                          sx={{
+                            ml: 0.5,
+                            fontSize: "0.6rem",
+                            height: 16,
+                            "& .MuiChip-label": { px: 0.5 },
+                          }}
+                        />
+                      )}
+                    </Typography>
+                    <Typography variant="caption" sx={{ display: "flex", alignItems: "center", gap: 0.3, fontSize: "0.7rem" }}>
+                      <PersonIcon fontSize="inherit" />
+                      {clase.profesor}
+                    </Typography>
+                    <Typography variant="caption" sx={{ display: "flex", alignItems: "center", gap: 0.3, fontSize: "0.7rem" }}>
+                      <GroupIcon fontSize="inherit" />
+                      <Badge
+                        badgeContent={clase.totalBeneficiarios}
+                        color="primary"
+                        sx={{ "& .MuiBadge-badge": { fontSize: "0.55rem", height: 12, minWidth: 12 } }}
+                      >
+                        <Typography variant="caption" sx={{ fontSize: "0.7rem" }}>
+                          Beneficiarios
+                        </Typography>
+                      </Badge>
+                    </Typography>
+                  </Box>
+                  <Box sx={{ display: "flex", gap: 0.5 }}>
+                    <IconButton
+                      size="small"
+                      color="warning"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        handleCancelClase(clase)
+                      }}
+                      disabled={clase.estado === "cancelada"}
+                      sx={{
+                        p: 0.3,
+                        "&:hover": {
+                          bgcolor: clase.estado === "cancelada" ? "transparent" : alpha("#ff9800", 0.1),
+                        },
+                        opacity: clase.estado === "cancelada" ? 0.3 : 1,
+                      }}
+                    >
+                      <CancelIcon sx={{ fontSize: 14 }} />
+                    </IconButton>
+                    <IconButton
+                      size="small"
+                      color="primary"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        handleEditClase(clase)
+                      }}
+                      disabled={clase.estado === "cancelada"}
+                      sx={{
+                        p: 0.3,
+                        "&:hover": {
+                          bgcolor: clase.estado === "cancelada" ? "transparent" : alpha("#1976d2", 0.1),
+                        },
+                        opacity: clase.estado === "cancelada" ? 0.3 : 1,
+                      }}
+                    >
+                      <EditIcon sx={{ fontSize: 14 }} />
+                    </IconButton>
+                    <IconButton
+                      size="small"
+                      color="error"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        handleDeleteClase(clase)
+                      }}
+                      disabled={clase.estado === "cancelada"}
+                      sx={{
+                        p: 0.3,
+                        "&:hover": {
+                          bgcolor: clase.estado === "cancelada" ? "transparent" : alpha("#f44336", 0.1),
+                        },
+                        opacity: clase.estado === "cancelada" ? 0.3 : 1,
+                      }}
+                    >
+                      <DeleteIcon sx={{ fontSize: 14 }} />
+                    </IconButton>
+                  </Box>
+                </Paper>
+              </Grid>
+            ))}
+          </Grid>
+        </DialogContent>
+        <DialogActions sx={{ p: 2 }}>
+          <Button onClick={() => setMultiClaseDialogOpen(false)}>Cerrar</Button>
+        </DialogActions>
+      </Dialog>
+
       {/* Modal del programador de clases */}
       <ClassSchedulerModal
         isOpen={schedulerOpen}
         onClose={() => setSchedulerOpen(false)}
         onSubmit={handleSchedulerSubmit}
+        aulas={aulas} // ✅ PASAR AULAS ACTUALIZADAS
       />
     </Box>
   )
 }
 
-export default ProgramacionClases
+export default ProgramacionClases;

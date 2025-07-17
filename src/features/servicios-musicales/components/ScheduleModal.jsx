@@ -8,21 +8,27 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  TextField,
   Typography,
   IconButton,
-  InputAdornment,
   Grid,
-  Chip,
   FormControl,
-  FormControlLabel,
-  Checkbox,
   InputLabel,
   Select,
   MenuItem,
+  TextField,
   Paper,
+  Chip,
+  InputAdornment,
+  Alert,
+  Divider,
 } from "@mui/material"
-import { Close as CloseIcon, AccessTime as TimeIcon, CalendarMonth as CalendarIcon } from "@mui/icons-material"
+import { 
+  Close as CloseIcon, 
+  AccessTime as TimeIcon, 
+  CalendarMonth as CalendarIcon,
+  Add as AddIcon,
+  Delete as DeleteIcon
+} from "@mui/icons-material"
 
 export const ScheduleModal = ({
   isOpen,
@@ -30,222 +36,25 @@ export const ScheduleModal = ({
   onSubmit,
   profesores = [],
   defaultProfesorId = "",
-  defaultDays = [],
-  defaultStartTime = "",
-  defaultEndTime = "",
+  defaultHorariosPorDia = [],
   defaultEstado = "activo",
+  defaultMotivo = "",
   isEditing = false,
 }) => {
   const [formData, setFormData] = useState({
     profesorId: "",
-    days: [],
-    startTime: "",
-    endTime: "",
     estado: "activo",
     motivo: "",
+    horariosPorDia: [],
   })
 
-  const [selectedOption, setSelectedOption] = useState("")
-
-  // Reemplazar la función validateAndNormalizeDays con esta versión más simple y directa:
-
-  const validateAndNormalizeDays = (days) => {
-    console.log("=== INICIO validateAndNormalizeDays ===")
-    console.log("Días recibidos:", days)
-    console.log("Tipo de datos recibidos:", typeof days)
-    console.log("Es array:", Array.isArray(days))
-    console.log("Longitud del array:", days?.length)
-
-    // Definir exactamente los caracteres que MongoDB acepta
-    const validDaysMap = new Map([
-      ["L", "L"],
-      ["M", "M"],
-      ["X", "X"],
-      ["J", "J"],
-      ["V", "V"],
-      ["S", "S"],
-      ["D", "D"],
-    ])
-
-    console.log("Mapa de días válidos:", Array.from(validDaysMap.keys()))
-
-    // Procesar cada día
-    const normalizedDays = days
-      .map((day, index) => {
-        console.log(`--- Procesando día ${index} ---`)
-        console.log(`Valor original: "${day}"`)
-        console.log(`Tipo: ${typeof day}`)
-        console.log(`Longitud: ${day?.length}`)
-        console.log(`Código de carácter: ${day?.charCodeAt ? day.charCodeAt(0) : "N/A"}`)
-
-        // Convertir a string y limpiar
-        const cleanDay = String(day).trim().toUpperCase()
-        console.log(`Después de limpiar: "${cleanDay}"`)
-        console.log(`Longitud después de limpiar: ${cleanDay.length}`)
-
-        // Verificar que sea exactamente un carácter válido
-        if (cleanDay.length === 1 && validDaysMap.has(cleanDay)) {
-          const result = validDaysMap.get(cleanDay)
-          console.log(`✅ Día válido: "${cleanDay}" -> "${result}"`)
-          return result
-        } else {
-          console.log(`❌ Día inválido: "${cleanDay}"`)
-          console.log(`  - Longitud correcta: ${cleanDay.length === 1}`)
-          console.log(`  - Está en mapa: ${validDaysMap.has(cleanDay)}`)
-          return null
-        }
-      })
-      .filter((day) => {
-        const isValid = day !== null
-        if (!isValid) {
-          console.log(`Filtrando día nulo`)
-        }
-        return isValid
-      })
-
-    // Remover duplicados
-    const uniqueDays = [...new Set(normalizedDays)]
-
-    console.log("=== RESULTADO validateAndNormalizeDays ===")
-    console.log("Días normalizados (con duplicados):", normalizedDays)
-    console.log("Días únicos finales:", uniqueDays)
-    console.log("Cantidad final:", uniqueDays.length)
-    console.log("Validación detallada de resultado:")
-    uniqueDays.forEach((day, index) => {
-      console.log(`  [${index}]: "${day}" (código: ${day.charCodeAt(0)})`)
-    })
-
-    if (uniqueDays.length < days.length) {
-      console.warn("⚠️ Se perdieron días durante el procesamiento:")
-      console.warn("Días originales:", days)
-      console.warn("Días finales:", uniqueDays)
-    }
-
-    console.log("=== FIN validateAndNormalizeDays ===")
-    return uniqueDays
-  }
-
-  // Initialize form when modal opens
-  useEffect(() => {
-    if (isOpen) {
-      const normalizedDefaultDays = validateAndNormalizeDays(defaultDays || [])
-
-      setFormData({
-        profesorId: defaultProfesorId || "",
-        days: normalizedDefaultDays,
-        startTime: defaultStartTime || "",
-        endTime: defaultEndTime || "",
-        estado: isEditing ? defaultEstado : "activo",
-        motivo: "",
-      })
-      setSelectedOption("")
-    }
-  }, [isOpen])
-
-  const handleInputChange = (field, value) => {
-    setFormData((prev) => ({
-      ...prev,
-      [field]: value,
-    }))
-  }
-
-  const handleDayChange = (day) => {
-    const normalizedDay = validateAndNormalizeDays([day])[0]
-    if (!normalizedDay) return
-
-    const newDays = formData.days.includes(normalizedDay)
-      ? formData.days.filter((d) => d !== normalizedDay)
-      : [...formData.days, normalizedDay]
-
-    const validatedDays = validateAndNormalizeDays(newDays)
-    handleInputChange("days", validatedDays)
-    setSelectedOption("") // Reset selected option when manually changing days
-  }
-
-  // También reemplazar la creación de días en handleOptionChange:
-
-  const handleOptionChange = (option) => {
-    console.log("=== INICIO handleOptionChange ===")
-    console.log("Opción seleccionada:", option)
-
-    setSelectedOption(option)
-    let newDays = []
-
-    switch (option) {
-      case "all":
-        newDays = ["L", "M", "X", "J", "V", "S", "D"]
-        break
-      case "weekend":
-        newDays = ["S", "D"]
-        break
-      case "weekdays":
-        newDays = ["L", "M", "X", "J", "V"]
-        break
-      case "mondayToSaturday":
-        newDays = ["L", "M", "X", "J", "V", "S"]
-        break
-      default:
-        newDays = []
-    }
-
-    console.log("Días creados inicialmente:", newDays)
-    console.log("Cantidad de días creados:", newDays.length)
-    console.log("Análisis de cada día creado:")
-    newDays.forEach((day, index) => {
-      console.log(`  [${index}]: "${day}" (código: ${day.charCodeAt(0)})`)
-    })
-
-    // Validar y normalizar los días antes de asignar
-    console.log("Enviando a validateAndNormalizeDays...")
-    const validatedDays = validateAndNormalizeDays(newDays)
-
-    console.log("Días después de validación:", validatedDays)
-    console.log("Cantidad después de validación:", validatedDays.length)
-
-    if (validatedDays.length !== newDays.length) {
-      console.warn("⚠️ ALERTA: Se perdieron días durante la validación!")
-      console.warn("Días originales:", newDays)
-      console.warn("Días validados:", validatedDays)
-      console.warn(
-        "Días perdidos:",
-        newDays.filter((d) => !validatedDays.includes(d)),
-      )
-    }
-
-    handleInputChange("days", validatedDays)
-    console.log("=== FIN handleOptionChange ===")
-  }
-
-  const handleSubmit = () => {
-    if (isFormValid) {
-      // Validación final antes de enviar
-      const finalValidatedDays = validateAndNormalizeDays(formData.days)
-
-      console.log("=== VALIDACIÓN FINAL ===")
-      console.log("Días antes de validación:", formData.days)
-      console.log("Días después de validación:", finalValidatedDays)
-      console.log("Cada día validado:")
-      finalValidatedDays.forEach((day, index) => {
-        console.log(`  ${index}: "${day}" (código: ${day.charCodeAt(0)}, longitud: ${day.length})`)
-      })
-
-      onSubmit({
-        profesorId: formData.profesorId,
-        days: finalValidatedDays,
-        startTime: formData.startTime,
-        endTime: formData.endTime,
-        estado: formData.estado,
-        motivo: formData.estado === "cancelado" ? formData.motivo : "",
-      })
-      onClose()
-    }
-  }
-
-  const isFormValid = formData.days.length > 0 && formData.startTime && formData.endTime && formData.profesorId
+  const [errors, setErrors] = useState({})
+  const [selectedDays, setSelectedDays] = useState([])
+  const [defaultTime, setDefaultTime] = useState({ horaInicio: "09:00", horaFin: "17:00" })
 
   const dayNames = {
     L: "Lunes",
-    M: "Martes",
+    M: "Martes", 
     X: "Miércoles",
     J: "Jueves",
     V: "Viernes",
@@ -253,16 +62,178 @@ export const ScheduleModal = ({
     D: "Domingo",
   }
 
-  // Y cambiar validDays a un array simple:
-
   const validDays = ["L", "M", "X", "J", "V", "S", "D"]
+
+  // Initialize form when modal opens
+  useEffect(() => {
+    if (isOpen) {
+      const initialProfesorId = defaultProfesorId || formData.profesorId || "";
+      setFormData({
+        profesorId: initialProfesorId,
+        estado: isEditing ? defaultEstado : "activo",
+        motivo: defaultMotivo || "",
+        horariosPorDia: defaultHorariosPorDia.length > 0 ? [...defaultHorariosPorDia] : [],
+      })
+      setErrors({})
+      setSelectedDays([])
+      setDefaultTime({ horaInicio: "09:00", horaFin: "17:00" })
+    }
+  }, [isOpen, defaultProfesorId, defaultHorariosPorDia, defaultEstado, defaultMotivo, isEditing])
+
+  const handleInputChange = (field, value) => {
+    console.log(`Cambiando ${field} a:`, value); // Log temporal para debug
+    setFormData((prev) => ({
+      ...prev,
+      [field]: value,
+    }))
+    if (errors[field]) {
+      setErrors((prev) => ({ ...prev, [field]: "" }))
+    }
+  }
+
+  const handleDaySelection = (day) => {
+    const isSelected = selectedDays.includes(day)
+    if (isSelected) {
+      setSelectedDays(prev => prev.filter(d => d !== day))
+    } else {
+      setSelectedDays(prev => [...prev, day])
+    }
+  }
+
+  const addSelectedDays = () => {
+    if (selectedDays.length === 0) return
+
+    const newHorarios = selectedDays.map(dia => ({
+      dia,
+      horaInicio: defaultTime.horaInicio,
+      horaFin: defaultTime.horaFin
+    }))
+
+    setFormData((prev) => ({
+      ...prev,
+      horariosPorDia: [...prev.horariosPorDia, ...newHorarios]
+    }))
+
+    setSelectedDays([])
+  }
+
+  const handleHorarioChange = (index, field, value) => {
+    const newHorarios = [...formData.horariosPorDia]
+    newHorarios[index] = { ...newHorarios[index], [field]: value }
+    
+    setFormData((prev) => ({
+      ...prev,
+      horariosPorDia: newHorarios,
+    }))
+
+    if (errors[`horario_${index}_${field}`]) {
+      setErrors((prev) => ({ ...prev, [`horario_${index}_${field}`]: "" }))
+    }
+  }
+
+  const removeHorario = (index) => {
+    setFormData((prev) => ({
+      ...prev,
+      horariosPorDia: prev.horariosPorDia.filter((_, i) => i !== index),
+    }))
+  }
+
+  const validateForm = () => {
+    const newErrors = {}
+
+    if (!formData.profesorId) {
+      newErrors.profesorId = "Debe seleccionar un profesor"
+    }
+
+    if (formData.horariosPorDia.length === 0) {
+      newErrors.horariosPorDia = "Debe configurar al menos un horario por día"
+    } else {
+      const diasUsados = new Set()
+      
+      formData.horariosPorDia.forEach((horario, index) => {
+        if (!horario.dia) {
+          newErrors[`horario_${index}_dia`] = "Debe seleccionar un día"
+        } else if (diasUsados.has(horario.dia)) {
+          newErrors[`horario_${index}_dia`] = "Este día ya está configurado"
+        } else {
+          diasUsados.add(horario.dia)
+        }
+
+        if (!horario.horaInicio) {
+          newErrors[`horario_${index}_horaInicio`] = "Debe especificar hora de inicio"
+        }
+
+        if (!horario.horaFin) {
+          newErrors[`horario_${index}_horaFin`] = "Debe especificar hora de fin"
+        }
+
+        if (horario.horaInicio && horario.horaFin) {
+          const [inicioHora, inicioMin] = horario.horaInicio.split(":").map(Number)
+          const [finHora, finMin] = horario.horaFin.split(":").map(Number)
+          const inicioTotal = inicioHora * 60 + inicioMin
+          const finTotal = finHora * 60 + finMin
+
+          if (finTotal <= inicioTotal) {
+            newErrors[`horario_${index}_horaFin`] = "La hora de fin debe ser posterior a la hora de inicio"
+          }
+        }
+      })
+    }
+
+    if (formData.estado === "cancelado" && !formData.motivo.trim()) {
+      newErrors.motivo = "Debe especificar un motivo para la cancelación"
+    }
+
+    setErrors(newErrors)
+    return Object.keys(newErrors).length === 0
+  }
+
+  const handleSubmit = () => {
+    if (validateForm()) {
+      onSubmit({
+        profesorId: formData.profesorId,
+        horariosPorDia: formData.horariosPorDia,
+        estado: formData.estado,
+        motivo: formData.estado === "cancelado" ? formData.motivo : "",
+      })
+      onClose()
+    }
+  }
+
+  const handleClose = () => {
+    setFormData({
+      profesorId: "",
+      estado: "activo",
+      motivo: "",
+      horariosPorDia: [],
+    })
+    setErrors({})
+    setSelectedDays([])
+    setDefaultTime({ horaInicio: "09:00", horaFin: "17:00" })
+    onClose()
+  }
+
+  const isFormValid = formData.profesorId && formData.horariosPorDia.length > 0 && formData.horariosPorDia.every(h => h.dia && h.horaInicio && h.horaFin)
 
   return (
     <Dialog
       open={isOpen}
-      onClose={onClose}
+      onClose={handleClose}
       fullWidth
-      maxWidth="sm"
+      maxWidth="md"
+      disableEscapeKeyDown
+      closeAfterTransition
+      slotProps={{
+        backdrop: {
+          onClick: () => {}
+        }
+      }}
+      sx={{
+        "& .MuiDialog-paper": {
+          marginTop: "4rem",
+          marginBottom: "2rem",
+        }
+      }}
       PaperProps={{
         sx: {
           borderRadius: "12px",
@@ -291,17 +262,18 @@ export const ScheduleModal = ({
         </IconButton>
       </DialogTitle>
 
-      <DialogContent sx={{ p: 3 }}>
-        <Grid container spacing={3} sx={{ mt: 1 }}>
+      <DialogContent sx={{ p: 3, mt: 3 }}>
+        <Grid container spacing={3}>
           {/* Selector de Profesor */}
           <Grid item xs={12}>
-            <FormControl fullWidth>
+            <FormControl fullWidth error={!!errors.profesorId}>
               <InputLabel>Profesor</InputLabel>
               <Select
                 value={formData.profesorId}
                 onChange={(e) => handleInputChange("profesorId", e.target.value)}
                 label="Profesor"
                 required
+                disabled={isEditing}
               >
                 <MenuItem value="">
                   <em>Seleccionar Profesor</em>
@@ -324,6 +296,16 @@ export const ScheduleModal = ({
                   </MenuItem>
                 ))}
               </Select>
+              {errors.profesorId && (
+                <Typography variant="caption" color="error" sx={{ mt: 0.5 }}>
+                  {errors.profesorId}
+                </Typography>
+              )}
+              {isEditing && (
+                <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5 }}>
+                  No se puede cambiar el profesor en una programación existente
+                </Typography>
+              )}
             </FormControl>
           </Grid>
 
@@ -354,112 +336,194 @@ export const ScheduleModal = ({
                 onChange={(e) => handleInputChange("motivo", e.target.value)}
                 multiline
                 rows={2}
+                error={!!errors.motivo}
+                helperText={errors.motivo}
+                required
               />
             </Grid>
           )}
 
-          {/* Selección de días */}
           <Grid item xs={12}>
-            <Typography variant="subtitle1" sx={{ mb: 1, fontWeight: 500 }}>
-              Seleccionar días
+            <Divider sx={{ my: 2 }}>
+              <Typography variant="body2" color="text.secondary">
+                Configuración de Horarios
+              </Typography>
+            </Divider>
+          </Grid>
+
+          {/* Selección de Días */}
+          <Grid item xs={12} md={6}>
+            <Typography variant="h6" sx={{ mb: 2, fontWeight: 600, color: "#0455a2" }}>
+              Seleccionar Días
+            </Typography>
+            <Paper sx={{ 
+              p: 2, 
+              bgcolor: "#f8f9fa",
+              borderRadius: 2,
+              border: "1px solid #e0e0e0",
+              boxShadow: "0 2px 8px rgba(0,0,0,0.1)",
+              minHeight: "200px"
+            }}>
+              <Typography variant="body2" sx={{ mb: 2, color: "text.secondary" }}>
+                Haga clic en los días que desea agregar:
             </Typography>
             <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, mb: 2 }}>
-              {validDays.map((day) => (
+                {validDays.map((day) => {
+                  const isSelected = selectedDays.includes(day)
+                  const isExisting = formData.horariosPorDia.some(d => d.dia === day)
+                  
+                  return (
                 <Chip
                   key={day}
-                  label={day}
-                  onClick={() => handleDayChange(day)}
-                  color={formData.days.includes(day) ? "primary" : "default"}
-                  variant={formData.days.includes(day) ? "filled" : "outlined"}
+                      label={dayNames[day]}
+                      onClick={() => {
+                        if (isExisting) return
+                        handleDaySelection(day)
+                      }}
+                      color={isSelected ? "primary" : "default"}
+                      variant={isSelected ? "filled" : "outlined"}
+                      disabled={isExisting}
                   sx={{
-                    borderRadius: "50%",
-                    width: 36,
-                    height: 36,
-                    fontSize: "0.875rem",
-                    cursor: "pointer",
-                  }}
-                />
-              ))}
+                        cursor: isExisting ? "not-allowed" : "pointer",
+                        opacity: isExisting ? 0.5 : 1,
+                        "&:hover": {
+                          backgroundColor: isSelected ? undefined : "rgba(4, 85, 162, 0.08)"
+                        }
+                      }}
+                    />
+                  )
+                })}
             </Box>
 
-            {/* Mostrar días seleccionados en español */}
-            {formData.days.length > 0 && (
+              {selectedDays.length > 0 && (
               <Box sx={{ mb: 2 }}>
-                <Typography variant="body2" color="text.secondary">
-                  Días seleccionados: {formData.days.map((d) => dayNames[d]).join(", ")}
+                  <Typography variant="body2" sx={{ mb: 1, fontWeight: 500 }}>
+                    Días seleccionados: {selectedDays.map(d => dayNames[d]).join(", ")}
                 </Typography>
+                  <Button
+                    startIcon={<AddIcon />}
+                    onClick={addSelectedDays}
+                    variant="contained"
+                    size="small"
+                    sx={{ textTransform: "none" }}
+                  >
+                    Agregar con horario por defecto
+                  </Button>
               </Box>
             )}
+            </Paper>
+          </Grid>
 
-            {/* Opciones rápidas */}
-            <Paper sx={{ p: 2, bgcolor: "#f8f9fa", mb: 2 }}>
-              <Typography variant="subtitle2" sx={{ mb: 1 }}>
-                Opciones rápidas
+          {/* Configuración de Horario por Defecto */}
+          <Grid item xs={12} md={6}>
+            <Typography variant="h6" sx={{ mb: 2, fontWeight: 600, color: "#0455a2" }}>
+              Horario por Defecto
+            </Typography>
+            <Paper sx={{ 
+              p: 2, 
+              bgcolor: "#f8f9fa",
+              borderRadius: 2,
+              border: "1px solid #e0e0e0",
+              boxShadow: "0 2px 8px rgba(0,0,0,0.1)",
+              minHeight: "200px"
+            }}>
+              <Typography variant="body2" sx={{ mb: 2, color: "text.secondary" }}>
+                Configure el horario que se aplicará a los días seleccionados:
               </Typography>
               <Grid container spacing={2}>
                 <Grid item xs={6}>
-                  <FormControlLabel
-                    control={
-                      <Checkbox
-                        checked={selectedOption === "all"}
-                        onChange={() => handleOptionChange(selectedOption === "all" ? "" : "all")}
-                        size="small"
-                      />
-                    }
-                    label="Todos los días"
+                  <TextField
+                    label="Hora de Inicio"
+                    type="time"
+                    value={defaultTime.horaInicio}
+                    onChange={(e) => setDefaultTime(prev => ({ ...prev, horaInicio: e.target.value }))}
+                    fullWidth
+                    InputProps={{
+                      startAdornment: (
+                        <InputAdornment position="start">
+                          <TimeIcon fontSize="small" />
+                        </InputAdornment>
+                      ),
+                    }}
                   />
                 </Grid>
                 <Grid item xs={6}>
-                  <FormControlLabel
-                    control={
-                      <Checkbox
-                        checked={selectedOption === "weekend"}
-                        onChange={() => handleOptionChange(selectedOption === "weekend" ? "" : "weekend")}
-                        size="small"
-                      />
-                    }
-                    label="Sábado y domingo"
-                  />
-                </Grid>
-                <Grid item xs={6}>
-                  <FormControlLabel
-                    control={
-                      <Checkbox
-                        checked={selectedOption === "weekdays"}
-                        onChange={() => handleOptionChange(selectedOption === "weekdays" ? "" : "weekdays")}
-                        size="small"
-                      />
-                    }
-                    label="Lunes a viernes"
-                  />
-                </Grid>
-                <Grid item xs={6}>
-                  <FormControlLabel
-                    control={
-                      <Checkbox
-                        checked={selectedOption === "mondayToSaturday"}
-                        onChange={() =>
-                          handleOptionChange(selectedOption === "mondayToSaturday" ? "" : "mondayToSaturday")
-                        }
-                        size="small"
-                      />
-                    }
-                    label="Lunes a sábado"
+                  <TextField
+                    label="Hora de Fin"
+                    type="time"
+                    value={defaultTime.horaFin}
+                    onChange={(e) => setDefaultTime(prev => ({ ...prev, horaFin: e.target.value }))}
+                    fullWidth
+                    InputProps={{
+                      startAdornment: (
+                        <InputAdornment position="start">
+                          <TimeIcon fontSize="small" />
+                        </InputAdornment>
+                      ),
+                    }}
                   />
                 </Grid>
               </Grid>
             </Paper>
           </Grid>
 
-          {/* Horarios */}
+          {/* Horarios Configurados */}
+          <Grid item xs={12}>
+            <Typography variant="h6" sx={{ mb: 2, fontWeight: 600, color: "#0455a2" }}>
+              Horarios Configurados
+            </Typography>
+            
+            {errors.horariosPorDia && (
+              <Alert severity="error" sx={{ mb: 2 }}>
+                {errors.horariosPorDia}
+              </Alert>
+            )}
+
+            {formData.horariosPorDia.length === 0 ? (
+              <Paper sx={{ p: 3, textAlign: "center", bgcolor: "#f8f9fa" }}>
+                <Typography color="text.secondary">
+                  No hay horarios configurados. Seleccione días arriba para comenzar.
+                </Typography>
+              </Paper>
+            ) : (
+              <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                {formData.horariosPorDia.map((horario, index) => (
+                  <Paper key={index} sx={{ 
+                    p: 2, 
+                    border: "1px solid #e0e0e0",
+                    borderRadius: 2,
+                    bgcolor: "#ffffff",
+                    boxShadow: "0 2px 8px rgba(0,0,0,0.1)"
+                  }}>
+                    <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 2 }}>
+                      <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                        <Chip 
+                          label={dayNames[horario.dia]} 
+                          size="small" 
+                          color="primary" 
+                          sx={{ fontWeight: 500, minWidth: "80px" }}
+                        />
+                      </Box>
+                      <IconButton
+                        onClick={() => removeHorario(index)}
+                        size="small"
+                        color="error"
+                      >
+                        <DeleteIcon />
+                      </IconButton>
+                    </Box>
+                    
+                    <Grid container spacing={2}>
           <Grid item xs={12} sm={6}>
             <TextField
               label="Hora de Inicio"
               type="time"
-              value={formData.startTime}
-              onChange={(e) => handleInputChange("startTime", e.target.value)}
+                          value={horario.horaInicio}
+                          onChange={(e) => handleHorarioChange(index, "horaInicio", e.target.value)}
               fullWidth
               required
+                          error={!!errors[`horario_${index}_horaInicio`]}
+                          helperText={errors[`horario_${index}_horaInicio`]}
               InputProps={{
                 startAdornment: (
                   <InputAdornment position="start">
@@ -474,10 +538,12 @@ export const ScheduleModal = ({
             <TextField
               label="Hora de Fin"
               type="time"
-              value={formData.endTime}
-              onChange={(e) => handleInputChange("endTime", e.target.value)}
+                          value={horario.horaFin}
+                          onChange={(e) => handleHorarioChange(index, "horaFin", e.target.value)}
               fullWidth
               required
+                          error={!!errors[`horario_${index}_horaFin`]}
+                          helperText={errors[`horario_${index}_horaFin`]}
               InputProps={{
                 startAdornment: (
                   <InputAdornment position="start">
@@ -486,13 +552,19 @@ export const ScheduleModal = ({
                 ),
               }}
             />
+                      </Grid>
+                    </Grid>
+                  </Paper>
+                ))}
+              </Box>
+            )}
           </Grid>
         </Grid>
       </DialogContent>
 
       <DialogActions sx={{ p: 2, bgcolor: "#f9f9f9", justifyContent: "flex-end", gap: 1 }}>
         <Button
-          onClick={onClose}
+          onClick={handleClose}
           variant="outlined"
           sx={{
             borderRadius: "8px",

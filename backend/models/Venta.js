@@ -28,6 +28,12 @@ const ventaSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId,
     ref: "Curso",
   },
+  numero_de_clases: {
+    type: Number,
+  },
+  ciclo: {
+    type: String,
+  },
   fechaInicio: {
     type: Date,
     required: true,
@@ -49,8 +55,11 @@ const ventaSchema = new mongoose.Schema({
   },
   estado: {
     type: String,
-    enum: ["vigente", "vencida", "cancelada"],
+    enum: ["vigente", "vencida", "anulada"],
     default: "vigente",
+  },
+  motivoAnulacion: {
+    type: String,
   },
   fechaRegistro: {
     type: Date,

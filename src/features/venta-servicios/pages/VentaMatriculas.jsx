@@ -16,10 +16,14 @@ import {
   TextField,
   Typography,
 } from "@mui/material"
+import { ConfirmationDialog } from "../../../shared/components/ConfirmationDialog"
+import { createBeneficiarioUser } from "../../../shared/services/beneficiarioService"
+import { useAlertVentas } from "../context/AlertVentasContext"
 
 const API_BASE_URL = "http://localhost:3000/api"
 
 const VentaMatriculas = () => {
+  const { showSuccess, showError } = useAlertVentas();
   const [ventas, setVentas] = useState([])
   const [ventasOriginales, setVentasOriginales] = useState([])
   const [clientes, setClientes] = useState([])
@@ -304,7 +308,7 @@ const VentaMatriculas = () => {
       setFormModalOpen(true)
     } catch (error) {
       console.error("Error al cargar datos para editar:", error)
-      alert("Error al cargar los datos para editar")
+      showError("Error al cargar los datos para editar")
     }
   }
 
@@ -322,10 +326,10 @@ const VentaMatriculas = () => {
         fetchMatriculas()
         setDeleteModalOpen(false)
         setVentaToDelete(null)
-        alert("Matrícula eliminada exitosamente")
+        showSuccess("Matrícula eliminada exitosamente")
       } catch (error) {
         console.error("Error al eliminar la matrícula:", error)
-        alert("Error al eliminar la matrícula")
+        showError("Error al eliminar la matrícula")
       }
     }
   }
@@ -353,6 +357,10 @@ const VentaMatriculas = () => {
     try {
       const { matricula, beneficiario, usuarioBeneficiario, cliente, clienteEsBeneficiario, curso, isEditing } =
         formData
+      
+      console.log("=== DATOS DEL FORMULARIO ===");
+      console.log("Matricula del form:", JSON.stringify(matricula, null, 2));
+      console.log("============================");
       let usuarioId = null
       let beneficiarioId = null
       let clienteId = null
@@ -403,6 +411,12 @@ const VentaMatriculas = () => {
           } else {
             // Crear nuevo cliente
             console.log("Creando nuevo cliente")
+            console.log("Creando nuevo cliente con datos:", {
+              nombre: cliente.nombre,
+              apellido: cliente.apellido,
+              numero_de_documento: cliente.numeroDocumento,
+              clienteId: "cliente"
+            });
             const clienteResponse = await axios.post(`${API_BASE_URL}/beneficiarios`, {
               nombre: cliente.nombre,
               apellido: cliente.apellido,
@@ -415,7 +429,7 @@ const VentaMatriculas = () => {
               clienteId: "cliente", // Marcador para identificar como cliente
             })
             clienteId = clienteResponse.data._id
-            console.log("Cliente creado:", clienteId)
+            console.log("Cliente creado exitosamente con ID:", clienteId)
           }
         }
 
@@ -452,51 +466,89 @@ const VentaMatriculas = () => {
             console.log("Beneficiario actualizado con clienteId:", clienteId)
           }
         } else {
-          // 2.3 Crear nuevo usuario para el beneficiario
-          console.log("Creando nuevo usuario:", usuarioBeneficiario)
+          // 2.3 Crear nuevo usuario para el beneficiario y asociar rol Beneficiario
+          console.log("Creando nuevo usuario:", usuarioBeneficiario);
+          let usuarioId = null;
+          let usuarioHasRolId = null;
           try {
+            // 1. Crear usuario
             const usuarioResponse = await axios.post(`${API_BASE_URL}/usuarios`, {
               nombre: usuarioBeneficiario.nombre,
               apellido: usuarioBeneficiario.apellido,
-              email: usuarioBeneficiario.email,
-              password: usuarioBeneficiario.contrasena,
+              correo: usuarioBeneficiario.email,
+              contrasena: usuarioBeneficiario.contrasena,
               documento: usuarioBeneficiario.documento,
               tipo_de_documento: beneficiario.tipoDocumento,
-              rol: "usuario",
+              rol: 'usuario', // Rol por defecto válido según el modelo
               estado: true,
-            })
-            usuarioId = usuarioResponse.data._id
-            console.log("Usuario creado exitosamente:", usuarioId)
+            });
+            usuarioId = usuarioResponse.data._id;
+            console.log("Usuario creado exitosamente:", usuarioId);
+
+            // 2. Obtener el rol 'Beneficiario'
+            const rolesResponse = await axios.get(`${API_BASE_URL}/roles`);
+            const roles = Array.isArray(rolesResponse.data.roles)
+              ? rolesResponse.data.roles
+              : rolesResponse.data;
+            const beneficiarioRol = roles.find((rol) => rol.nombre.toLowerCase() === "beneficiario");
+            if (!beneficiarioRol) throw new Error('Rol "Beneficiario" no encontrado');
+
+            // 3. Crear relación usuario-rol
+            const usuarioHasRolResponse = await axios.post(`${API_BASE_URL}/usuarios_has_rol`, {
+              usuarioId: usuarioId,
+              rolId: beneficiarioRol._id,
+            });
+            // La respuesta es un array, tomamos el primero
+            usuarioHasRolId = Array.isArray(usuarioHasRolResponse.data)
+              ? usuarioHasRolResponse.data[0]._id
+              : usuarioHasRolResponse.data._id;
+            console.log("usuario_has_rolId:", usuarioHasRolId);
+
+            // 4. Crear beneficiario
+            let beneficiarioPayload = {
+              nombre: beneficiario.nombre,
+              apellido: beneficiario.apellido,
+              tipo_de_documento: beneficiario.tipoDocumento,
+              numero_de_documento: beneficiario.numeroDocumento,
+              telefono: beneficiario.telefono,
+              direccion: beneficiario.direccion,
+              fechaDeNacimiento: beneficiario.fechaNacimiento,
+              correo: beneficiario.correo,
+              estado: beneficiario.estado,
+              usuario_has_rolId: usuarioHasRolId,
+              clienteId: clienteEsBeneficiario ? "cliente" : clienteId, // Usar el clienteId real del cliente creado
+            };
+            
+            console.log("=== PAYLOAD PARA CREAR BENEFICIARIO ===");
+            console.log("BeneficiarioPayload:", JSON.stringify(beneficiarioPayload, null, 2));
+            console.log("clienteEsBeneficiario:", clienteEsBeneficiario);
+            console.log("clienteId:", clienteId);
+            console.log("usuarioHasRolId:", usuarioHasRolId);
+            console.log("=======================================");
+            
+            const beneficiarioResponse = await axios.post(`${API_BASE_URL}/beneficiarios`, beneficiarioPayload);
+            beneficiarioId = beneficiarioResponse.data._id;
+            console.log("Beneficiario creado:", beneficiarioId);
+
+            // Si el beneficiario es su propio cliente, actualizar clienteId a su propio _id
+            if (clienteEsBeneficiario) {
+              await axios.put(`${API_BASE_URL}/beneficiarios/${beneficiarioId}`, {
+                clienteId: beneficiarioId,
+              });
+              console.log("Beneficiario configurado como su propio cliente");
+            } else {
+              console.log("Beneficiario vinculado al cliente:", clienteId);
+              console.log("=== RELACIÓN CLIENTE-BENEFICIARIO ===");
+              console.log("Cliente ID:", clienteId, "(solo cliente)");
+              console.log("Beneficiario ID:", beneficiarioId, "(beneficiario del cliente)");
+              console.log("=====================================");
+            }
           } catch (error) {
-            console.error("Error al crear usuario:", error.response?.data)
-            throw new Error("Error al crear el usuario: " + (error.response?.data?.message || "Error desconocido"))
-          }
-
-          // 2.4 Crear nuevo beneficiario
-          console.log("Creando nuevo beneficiario")
-          const beneficiarioResponse = await axios.post(`${API_BASE_URL}/beneficiarios`, {
-            nombre: beneficiario.nombre,
-            apellido: beneficiario.apellido,
-            tipo_de_documento: beneficiario.tipoDocumento,
-            numero_de_documento: beneficiario.numeroDocumento,
-            telefono: beneficiario.telefono,
-            direccion: beneficiario.direccion,
-            fechaDeNacimiento: beneficiario.fechaNacimiento,
-            correo: beneficiario.correo,
-            estado: beneficiario.estado,
-            usuario_has_rolId: usuarioId,
-            clienteId: clienteEsBeneficiario ? null : clienteId || "cliente", // Se actualizará después si es necesario
-          })
-          beneficiarioId = beneficiarioResponse.data._id
-          console.log("Beneficiario creado:", beneficiarioId)
-
-          // 2.5 Actualizar clienteId si el beneficiario es su propio cliente
-          if (clienteEsBeneficiario) {
-            await axios.put(`${API_BASE_URL}/beneficiarios/${beneficiarioId}`, {
-              ...beneficiarioResponse.data,
-              clienteId: beneficiarioId, // El beneficiario es su propio cliente
-            })
-            console.log("Beneficiario configurado como su propio cliente")
+            console.error("Error al crear usuario/beneficiario:", error.response?.data);
+            console.error("Error completo:", error);
+            console.error("Response data:", error.response?.data);
+            console.error("Response status:", error.response?.status);
+            throw new Error("Error al crear el usuario/beneficiario: " + (error.response?.data?.message || "Error desconocido"));
           }
         }
       }
@@ -506,32 +558,65 @@ const VentaMatriculas = () => {
       if (!matriculaSeleccionada) {
         throw new Error("No se encontró la matrícula seleccionada")
       }
+      
+      console.log("=== MATRÍCULA SELECCIONADA ===");
+      console.log("MatriculaSeleccionada:", JSON.stringify(matriculaSeleccionada, null, 2));
+      console.log("FechaInicio:", matriculaSeleccionada.fechaInicio);
+      console.log("FechaFin:", matriculaSeleccionada.fechaFin);
+      console.log("ValorMatricula:", matriculaSeleccionada.valorMatricula);
+      console.log("==============================");
 
-      // 4. Crear o actualizar venta tipo "matricula"
+      // 4. Crear o actualizar venta tipo "matricula" con contador
+      const fechaInicio = new Date(); // Hoy
+      const fechaFin = new Date();
+      fechaFin.setFullYear(fechaFin.getFullYear() + 1); // Un año después
+      
       const ventaMatricula = {
         tipo: "matricula",
-        fechaInicio: matricula.fechaInicio,
-        fechaFin: matricula.fechaFin,
+        fechaInicio: fechaInicio,
+        fechaFin: fechaFin,
         estado: matricula.estado || "vigente",
-        valor_total: Number.parseFloat(matricula.valorFinal),
+        valor_total: Number.parseFloat(matriculaSeleccionada.valorMatricula || matricula.valorFinal || 0),
         beneficiarioId: beneficiarioId,
         matriculaId: matriculaSeleccionada._id,
         observaciones: matricula.observaciones,
         descuento: Number.parseFloat(matricula.descuento || 0),
-      }
+      };
+      
+      console.log("=== FECHAS DE MATRÍCULA ===");
+      console.log("Fecha Inicio:", fechaInicio.toISOString());
+      console.log("Fecha Fin:", fechaFin.toISOString());
+      console.log("===========================");
 
       if (isEditing && selectedVenta?._original?._id) {
-        console.log("Actualizando venta existente:", selectedVenta._original._id)
-        await axios.put(`${API_BASE_URL}/ventas/${selectedVenta._original._id}`, ventaMatricula)
+        console.log("Actualizando venta existente:", selectedVenta._original._id);
+        await axios.put(`${API_BASE_URL}/ventas/${selectedVenta._original._id}`, ventaMatricula);
       } else {
-        console.log("Creando nueva venta de matrícula")
-        const matriculaVentaResponse = await axios.post(`${API_BASE_URL}/ventas`, ventaMatricula)
-        console.log("Venta de matrícula creada:", matriculaVentaResponse.data._id)
+        console.log("Creando nueva venta de matrícula");
+        // Obtener y aumentar contador de matrículas
+        const contadorMatriculaResponse = await axios.patch(`${API_BASE_URL}/contador/matricula/incrementar`);
+        const consecutivoMatricula = contadorMatriculaResponse.data.contador.seq;
+        const codigoMatricula = `MA${consecutivoMatricula.toString().padStart(4, "0")}`;
+        ventaMatricula.consecutivo = consecutivoMatricula;
+        ventaMatricula.codigoVenta = codigoMatricula;
+        
+        console.log("=== DATOS A ENVIAR PARA VENTA MATRÍCULA ===");
+        console.log("VentaMatricula:", JSON.stringify(ventaMatricula, null, 2));
+        console.log("Consecutivo:", consecutivoMatricula);
+        console.log("Código:", codigoMatricula);
+        console.log("===========================================");
+        
+        const matriculaVentaResponse = await axios.post(`${API_BASE_URL}/ventas`, ventaMatricula);
+        console.log("Venta de matrícula creada:", matriculaVentaResponse.data._id);
 
         // 5. Crear venta tipo "curso" si hay curso seleccionado
         if (curso && curso.curso) {
-          console.log("Creando venta de curso")
-          const cursoObj = cursosDisponibles.find((c) => c.nombre === curso.curso)
+          console.log("Creando venta de curso");
+          const cursoObj = cursosDisponibles.find((c) => c.nombre === curso.curso);
+          // Obtener y aumentar contador de cursos
+          const contadorCursoResponse = await axios.patch(`${API_BASE_URL}/contador/curso/incrementar`);
+          const consecutivoCurso = contadorCursoResponse.data.contador.seq;
+          const codigoCurso = `CU${consecutivoCurso.toString().padStart(4, "0")}`;
           const ventaCurso = {
             tipo: "curso",
             fechaInicio: matricula.fechaInicio,
@@ -542,9 +627,11 @@ const VentaMatriculas = () => {
             numero_de_clases: Number.parseInt(curso.clases),
             valor_total: Number.parseFloat(curso.valorTotal),
             estado: "vigente",
-          }
-          const cursoVentaResponse = await axios.post(`${API_BASE_URL}/ventas`, ventaCurso)
-          console.log("Venta de curso creada:", cursoVentaResponse.data._id)
+            consecutivo: consecutivoCurso,
+            codigoVenta: codigoCurso,
+          };
+          const cursoVentaResponse = await axios.post(`${API_BASE_URL}/ventas`, ventaCurso);
+          console.log("Venta de curso creada:", cursoVentaResponse.data._id);
         }
       }
 
@@ -552,7 +639,7 @@ const VentaMatriculas = () => {
       await fetchBeneficiarios()
       await fetchMatriculas()
       handleCloseForm()
-      alert("Matrícula guardada exitosamente")
+      showSuccess("Matrícula guardada exitosamente")
     } catch (error) {
       console.error("Error al guardar la matrícula:", error)
 
@@ -563,7 +650,7 @@ const VentaMatriculas = () => {
         errorMessage = error.response.data.message
       }
 
-      alert("Error al guardar la matrícula: " + errorMessage)
+      showError("Error al guardar la matrícula: " + errorMessage)
     }
   }
 
@@ -577,35 +664,43 @@ const VentaMatriculas = () => {
 
   const confirmAnular = async () => {
     if (!motivoAnulacion.trim()) {
-      alert("Se requiere un motivo para anular la matrícula")
+      showError("Se requiere un motivo para anular la matrícula")
       return
     }
 
     if (ventaToAnular) {
       try {
-        // Obtener la venta original sin populate
-        const ventaOriginal = await axios.get(`${API_BASE_URL}/ventas/${ventaToAnular._original._id}`)
+        console.log("ID de la venta a anular:", ventaToAnular._original._id)
+        console.log("Motivo de anulación:", motivoAnulacion.trim())
 
-        // Actualizar solo los campos necesarios
-        const ventaActualizada = {
-          ...ventaOriginal.data,
+        // Obtener la venta completa primero para tener todos los datos
+        const ventaResponse = await axios.get(`${API_BASE_URL}/ventas/${ventaToAnular._original._id}`)
+        const ventaCompleta = ventaResponse.data
+        
+        // Actualizar solo los campos necesarios manteniendo el resto
+        const datosActualizados = {
+          ...ventaCompleta,
           estado: "anulada",
-          motivoAnulacion: motivoAnulacion.trim(),
+          motivoAnulacion: motivoAnulacion.trim()
         }
-
-        console.log("Datos para anular:", ventaActualizada)
-
-        await axios.put(`${API_BASE_URL}/ventas/${ventaToAnular._original._id}`, ventaActualizada)
+        
+        console.log("Datos a enviar para actualización:", datosActualizados)
+        
+        // Usar PUT con todos los datos para evitar validaciones
+        await axios.put(`${API_BASE_URL}/ventas/${ventaToAnular._original._id}`, datosActualizados)
 
         fetchMatriculas()
         setAnularModalOpen(false)
         setVentaToAnular(null)
         setMotivoAnulacion("")
-        alert("Matrícula anulada exitosamente")
+        showSuccess("Matrícula anulada exitosamente")
       } catch (error) {
         console.error("Error al anular la matrícula:", error)
         console.error("Detalles del error:", error.response?.data)
-        alert("Error al anular la matrícula: " + (error.response?.data?.message || "Error desconocido"))
+        console.error("Error completo:", error)
+        console.error("Response status:", error.response?.status)
+        console.error("Response headers:", error.response?.headers)
+        showError("Error al anular la matrícula: " + (error.response?.data?.message || "Error desconocido"))
       }
     }
   }
@@ -615,7 +710,7 @@ const VentaMatriculas = () => {
       <GenericList
         data={ventas}
         columns={columns}
-        onEdit={handleEdit}
+        
         onDelete={handleDelete}
         onCreate={handleCreate}
         onView={handleView}
@@ -667,21 +762,16 @@ const VentaMatriculas = () => {
       />
 
       {/* Modal de confirmación para eliminar */}
-      <Dialog open={deleteModalOpen} onClose={() => setDeleteModalOpen(false)}>
-        <DialogTitle>Confirmar Eliminación</DialogTitle>
-        <DialogContent>
-          <Typography>¿Está seguro de que desea eliminar la matrícula de {ventaToDelete?.beneficiario}?</Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-            Esta acción no se puede deshacer.
-          </Typography>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setDeleteModalOpen(false)}>Cancelar</Button>
-          <Button onClick={confirmDelete} color="error" variant="contained">
-            Eliminar
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <ConfirmationDialog
+        open={deleteModalOpen}
+        onClose={() => setDeleteModalOpen(false)}
+        onConfirm={confirmDelete}
+        title="Confirmar Eliminación"
+        content={`¿Está seguro de que desea eliminar la matrícula de ${ventaToDelete?.beneficiario}? Esta acción no se puede deshacer.`}
+        confirmButtonText="Eliminar"
+        confirmButtonColor="#f44336"
+        cancelButtonText="Cancelar"
+      />
 
       {/* Modal de confirmación para anular */}
       <Dialog open={anularModalOpen} onClose={() => setAnularModalOpen(false)} maxWidth="sm" fullWidth>
