@@ -5,7 +5,7 @@ import { StatusButton } from '../../../shared/components/StatusButton';
 import { useVentaCursos } from '../context/VentaCursosContext';
 import { useAlertVentas } from '../context/AlertVentasContext';
 import VentaCursosFormNew from '../components/VentaCursosFormNew';
-import { Dialog, DialogTitle, DialogContent, DialogActions, Button, TextField, IconButton } from '@mui/material';
+import { Dialog, DialogTitle, DialogContent, DialogActions, Button, TextField } from '@mui/material';
 import { Cancel as CancelIcon, Close as CloseIcon } from '@mui/icons-material';
 
 const VentaCursos = () => {
@@ -19,6 +19,8 @@ const VentaCursos = () => {
   const [formValues, setFormValues] = useState({});
   const [anularModalOpen, setAnularModalOpen] = useState(false);
   const [motivoAnulacion, setMotivoAnulacion] = useState('');
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [ventaToDelete, setVentaToDelete] = useState(null);
 
   const handleCreate = () => {
     setIsEditing(false);
@@ -32,9 +34,6 @@ const VentaCursos = () => {
     setSelectedCurso(curso);
     setFormModalOpen(true);
   };
-
-  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
-  const [ventaToDelete, setVentaToDelete] = useState(null);
 
   const handleDelete = (curso) => {
     const ventaOriginal = ventas.find(v => v.codigoVenta === curso.id);
@@ -133,17 +132,20 @@ const VentaCursos = () => {
       id: 'estado', 
       label: 'Estado',
       render: (value, row) => {
-        const isVencida = (fechaFin) => {
-          const fechaFinDate = new Date(fechaFin);
-          const fechaActual = new Date();
-          return fechaActual > fechaFinDate;
-        };
-
-        let estado = value;
         const venta = ventas.find(v => v.codigoVenta === row.id);
-        
-        if (venta && estado === 'vigente' && isVencida(venta.fechaFin)) {
-          estado = 'vencida';
+        let estado = value;
+
+        if (venta) {
+          const fechaFin = new Date(venta.fechaFin);
+          const fechaActual = new Date();
+
+          if (estado === 'anulada') {
+            estado = 'anulada';
+          } else if (fechaActual > fechaFin) {
+            estado = 'vencida';
+          } else {
+            estado = 'vigente';
+          }
         }
 
         return (
@@ -151,6 +153,17 @@ const VentaCursos = () => {
             status={estado}
           />
         );
+      },
+      filterOptions: [
+        { value: 'vigente', label: 'Vigente' },
+        { value: 'vencida', label: 'Vencida' },
+        { value: 'anulada', label: 'Anulada' }
+      ],
+      filterLabels: {
+        all: 'Todos',
+        vigente: 'Vigente',
+        vencida: 'Vencida',
+        anulada: 'Anulada'
       }
     }
   ];
@@ -185,25 +198,20 @@ const VentaCursos = () => {
     { 
       id: 'estado', 
       label: 'Estado', 
-      render: (value) => {
-        const isVencida = (fechaFin) => {
-          const fechaFinDate = new Date(fechaFin);
-          const fechaActual = new Date();
-          return fechaActual > fechaFinDate;
-        };
+      render: (value, row) => {
+        const fechaFin = new Date(row.fechaFin);
+        const fechaActual = new Date();
+        let estado = value?.toLowerCase();
 
-        let estado = value;
-        const venta = ventas.find(v => v.codigoVenta === selectedCurso?.id);
-        
-        if (venta && estado === 'vigente' && isVencida(venta.fechaFin)) {
+        if (estado === 'anulada') {
+          estado = 'anulada';
+        } else if (fechaActual > fechaFin) {
           estado = 'vencida';
+        } else {
+          estado = 'vigente';
         }
 
-        return (
-          <StatusButton 
-            status={estado}
-          />
-        );
+        return <StatusButton status={estado} />;
       }
     },
     {
@@ -244,14 +252,27 @@ const VentaCursos = () => {
         onView={handleView}
         onDelete={handleDelete}
         onCreate={handleCreate}
+        onCancel={handleAnular}
         title="Venta de Cursos"
         showViewAction
         showDeleteAction
         showCreateButton
+        showCancelAction
         moduleType="venta-cursos"
         actions={[
           { icon: <CloseIcon color="error" />, onClick: handleAnular, tooltip: 'Anular Venta' }
         ]}
+        customFilters={{
+          estado: {
+            options: ['all', 'vigente', 'vencida', 'anulada'],
+            labels: {
+              all: 'Todos los estados',
+              vigente: 'Vigente',
+              vencida: 'Vencida',
+              anulada: 'Anulada'
+            }
+          }
+        }}
       />
       
       <DetailModal

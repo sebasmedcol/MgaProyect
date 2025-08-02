@@ -32,7 +32,7 @@ const ventaSchema = new mongoose.Schema({
     type: Number,
   },
   ciclo: {
-    type: String,
+    type: Number,
   },
   fechaInicio: {
     type: Date,

@@ -83,8 +83,8 @@ const profesorSchema = new mongoose.Schema({
   timestamps: true
 });
 
-profesorSchema.index({ correo: 1 });
-profesorSchema.index({ identificacion: 1 });
+// No necesitamos índices adicionales para correo e identificación ya que
+// tienen la propiedad unique: true que ya crea índices automáticamente
 profesorSchema.index({ nombres: 1, apellidos: 1 });
 
 module.exports = mongoose.model('Profesor', profesorSchema, 'profesores');

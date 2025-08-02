@@ -148,7 +148,8 @@ const CursosMatriculas = () => {
       fullWidth: true,
       multiline: true,
       rows: 3,
-      placeholder: 'Ingrese una descripción detallada del curso'
+      placeholder: 'Descripción detallada del curso',
+      helperText: 'Ingrese una descripción detallada del curso'
     },
     { 
       id: 'valor_por_hora', 
@@ -187,12 +188,39 @@ const CursosMatriculas = () => {
     const confirmDelete = window.confirm(`¿Está seguro de eliminar el curso ${curso.nombre}?`);
     if (confirmDelete) {
       try {
-        await axios.delete(`${API_URL}/cursos/${curso._id}`);
-        showSuccess(`El curso ${curso.nombre} ha sido eliminado exitosamente`);
+        const response = await axios.delete(`${API_URL}/cursos/${curso._id}`);
+        
+        // Verificar si el curso fue eliminado o solo cambiado a inactivo
+        if (response.data.curso) {
+          // El curso estaba asociado a una venta y se cambió a inactivo
+          showSuccess(response.data.message || `El curso ${curso.nombre} ha sido cambiado a inactivo`);
+        } else {
+          // El curso fue eliminado completamente
+          showSuccess(`El curso ${curso.nombre} ha sido eliminado exitosamente`);
+        }
+        
         fetchCursos(); // Recargar la lista de cursos
       } catch (error) {
-        showError(`Error al eliminar el curso ${curso.nombre}`);
-        console.error('Error:', error);
+        console.error('Error al eliminar curso:', error);
+        
+        // Intentar manejar el error de manera más específica
+        if (error.response) {
+          if (error.response.status === 500) {
+            // Si es un error 500, podría ser un problema con la asociación a ventas
+            // Intentamos cambiar solo el estado a inactivo
+            try {
+              await axios.put(`${API_URL}/cursos/${curso._id}`, { estado: false });
+              showSuccess(`Se ha cambiado el estado del curso ${curso.nombre} a inactivo`);
+              fetchCursos(); // Recargar la lista de cursos
+              return;
+            } catch (stateError) {
+              console.error('Error al cambiar estado después de error 500:', stateError);
+            }
+          }
+          showError(`Error al eliminar el curso ${curso.nombre}: ${error.response.data?.message || error.message}`);
+        } else {
+          showError(`Error al eliminar el curso ${curso.nombre}`);
+        }
       }
     }
   };
@@ -221,12 +249,55 @@ const CursosMatriculas = () => {
       };
 
       if (isEditingCurso) {
-        await axios.put(`${API_URL}/cursos/${selectedCurso._id}`, cursoData);
-        showSuccess(`El curso ${formData.nombre} ha sido actualizado exitosamente`);
+        // Asegurarse de que el estado sea un booleano
+        if (cursoData.hasOwnProperty('estado')) {
+          cursoData.estado = Boolean(cursoData.estado);
+        }
+        
+        try {
+          // Intentar actualizar todos los campos primero
+          await axios.put(`${API_URL}/cursos/${selectedCurso._id}`, cursoData);
+          showSuccess(`El curso ${selectedCurso.nombre} ha sido actualizado exitosamente`);
+        } catch (error) {
+          console.error('Error al actualizar curso:', error);
+          
+          // Si hay un error 400 y el mensaje indica que está asociado a una venta
+           if (error.response && error.response.status === 400 && 
+               error.response.data.message && 
+               (error.response.data.message.includes('asociada a una venta') || 
+                error.response.data.message.includes('asociado a una venta'))) {
+            
+            // Verificar si solo se está intentando cambiar el estado
+            const onlyStateChange = Object.keys(cursoData).length === 1 && cursoData.hasOwnProperty('estado');
+            
+            if (onlyStateChange || cursoData.hasOwnProperty('estado')) {
+              try {
+                // Solo actualizar el estado
+                await axios.put(`${API_URL}/cursos/${selectedCurso._id}`, { 
+                  estado: Boolean(cursoData.estado) 
+                });
+                showSuccess(`Estado del curso ${selectedCurso.nombre} ${cursoData.estado ? 'activado' : 'desactivado'} exitosamente`);
+              } catch (stateUpdateError) {
+                console.error('Error al actualizar solo el estado:', stateUpdateError);
+                showError(`No se pudo actualizar el estado del curso`);
+                return;
+              }
+            } else {
+              // Si se están intentando cambiar otros campos además del estado
+              showError(`No se puede modificar el curso porque está asociado a una venta. Solo se permite modificar el estado.`);
+              return;
+            }
+          } else {
+            // Si es otro tipo de error, lo mostramos
+            showError(`Error al actualizar el curso: ${error.response?.data?.message || error.message}`);
+            return;
+          }
+        }
       } else {
         await axios.post(`${API_URL}/cursos`, cursoData);
-        showSuccess(`El curso ${formData.nombre} ha sido creado exitosamente`);
+        showSuccess(`El curso ha sido creado exitosamente`);
       }
+      
       fetchCursos(); // Recargar la lista de cursos
       handleCloseCursoForm();
     } catch (error) {
@@ -239,12 +310,20 @@ const CursosMatriculas = () => {
     try {
       const curso = cursos.find(item => item._id === cursoId);
       const nuevoEstado = !curso.estado;
-      await axios.put(`${API_URL}/cursos/${cursoId}`, { ...curso, estado: nuevoEstado });
+      
+      // Solo enviar el campo estado para permitir la actualización cuando hay una venta asociada
+      // Asegurarse de que el estado sea un booleano
+      await axios.put(`${API_URL}/cursos/${cursoId}`, { estado: Boolean(nuevoEstado) });
+      
       showSuccess(`Estado del curso ${curso.nombre} ${nuevoEstado ? 'activado' : 'desactivado'} exitosamente`);
       fetchCursos(); // Recargar la lista de cursos
     } catch (error) {
-      showError('Error al cambiar el estado del curso');
-      console.error('Error:', error);
+      console.error('Error al cambiar el estado del curso:', error);
+      if (error.response) {
+        showError(`Error al cambiar el estado del curso: ${error.response.data?.message || error.message}`);
+      } else {
+        showError('Error al cambiar el estado del curso');
+      }
     }
   };
 
@@ -325,12 +404,39 @@ const CursosMatriculas = () => {
     const confirmDelete = window.confirm(`¿Está seguro de eliminar la matrícula ${matricula.nombre}?`);
     if (confirmDelete) {
       try {
-        await axios.delete(`${API_URL}/matriculas/${matricula._id}`);
-        showSuccess(`La matrícula ${matricula.nombre} ha sido eliminada exitosamente`);
+        const response = await axios.delete(`${API_URL}/matriculas/${matricula._id}`);
+        
+        // Verificar si la matrícula fue eliminada o solo cambiada a inactivo
+        if (response.data.matricula) {
+          // La matrícula estaba asociada a una venta y se cambió a inactivo
+          showSuccess(response.data.message || `La matrícula ${matricula.nombre} ha sido cambiada a inactivo`);
+        } else {
+          // La matrícula fue eliminada completamente
+          showSuccess(`La matrícula ${matricula.nombre} ha sido eliminada exitosamente`);
+        }
+        
         fetchMatriculas(); // Recargar la lista de matrículas
       } catch (error) {
-        showError(`Error al eliminar la matrícula ${matricula.nombre}`);
-        console.error('Error:', error);
+        console.error('Error al eliminar matrícula:', error);
+        
+        // Intentar manejar el error de manera más específica
+        if (error.response) {
+          if (error.response.status === 500) {
+            // Si es un error 500, podría ser un problema con la asociación a ventas
+            // Intentamos cambiar solo el estado a inactivo
+            try {
+              await axios.put(`${API_URL}/matriculas/${matricula._id}`, { estado: false });
+              showSuccess(`Se ha cambiado el estado de la matrícula ${matricula.nombre} a inactivo`);
+              fetchMatriculas(); // Recargar la lista de matrículas
+              return;
+            } catch (stateError) {
+              console.error('Error al cambiar estado después de error 500:', stateError);
+            }
+          }
+          showError(`Error al eliminar la matrícula ${matricula.nombre}: ${error.response.data?.message || error.message}`);
+        } else {
+          showError(`Error al eliminar la matrícula ${matricula.nombre}`);
+        }
       }
     }
   };
@@ -353,18 +459,74 @@ const CursosMatriculas = () => {
 
   const handleSubmitMatricula = async (formData) => {
     try {
+      // Filtrar solo los campos válidos para evitar enviar campos de fecha
+      const allowedFields = ['nombre', 'valorMatricula', 'estado'];
+      const filteredData = {};
+      
+      allowedFields.forEach(field => {
+        if (formData.hasOwnProperty(field)) {
+          filteredData[field] = formData[field];
+        }
+      });
+      
       const matriculaData = {
-        ...formData,
-        valorMatricula: Number(formData.valorMatricula)
+        ...filteredData,
+        valorMatricula: Number(filteredData.valorMatricula)
       };
 
       if (isEditingMatricula) {
-        await axios.put(`${API_URL}/matriculas/${selectedMatricula._id}`, matriculaData);
-        showSuccess(`La matrícula ${formData.nombre} ha sido actualizada exitosamente`);
+        // Asegurarse de que el estado sea un booleano
+        if (matriculaData.hasOwnProperty('estado')) {
+          matriculaData.estado = Boolean(matriculaData.estado);
+        }
+        
+        try {
+          // Intentar actualizar todos los campos primero
+          await axios.put(`${API_URL}/matriculas/${selectedMatricula._id}`, matriculaData);
+          showSuccess(`La matrícula ha sido actualizada exitosamente`);
+        } catch (error) {
+          console.error('Error al actualizar matrícula:', error);
+          console.error('Error response:', error.response?.data);
+          console.error('Error status:', error.response?.status);
+          console.error('Datos enviados:', matriculaData);
+          
+          // Si hay un error 400 y el mensaje indica que está asociada a una venta
+          if (error.response && error.response.status === 400 && 
+              error.response.data.message && 
+              (error.response.data.message.includes('asociada a una venta') || 
+               error.response.data.message.includes('asociado a una venta'))) {
+            
+            // Verificar si solo se está intentando cambiar el estado
+            const onlyStateChange = Object.keys(matriculaData).length === 1 && matriculaData.hasOwnProperty('estado');
+            
+            if (onlyStateChange || matriculaData.hasOwnProperty('estado')) {
+              try {
+                // Solo actualizar el estado
+                await axios.put(`${API_URL}/matriculas/${selectedMatricula._id}`, { 
+                  estado: Boolean(matriculaData.estado) 
+                });
+                showSuccess(`Estado de la matrícula ${matriculaData.estado ? 'activada' : 'desactivada'} exitosamente`);
+              } catch (stateUpdateError) {
+                console.error('Error al actualizar solo el estado:', stateUpdateError);
+                showError(`No se pudo actualizar el estado de la matrícula`);
+                return;
+              }
+            } else {
+              // Si se están intentando cambiar otros campos además del estado
+              showError(`No se puede modificar la matrícula porque está asociada a una venta. Solo se permite modificar el estado.`);
+              return;
+            }
+          } else {
+            // Si es otro tipo de error, lo mostramos
+            showError(`Error al actualizar la matrícula: ${error.response?.data?.message || error.message}`);
+            return;
+          }
+        }
       } else {
         await axios.post(`${API_URL}/matriculas`, matriculaData);
-        showSuccess(`La matrícula ${formData.nombre} ha sido creada exitosamente`);
+        showSuccess(`La matrícula ha sido creada exitosamente`);
       }
+      
       fetchMatriculas(); // Recargar la lista de matrículas
       handleCloseMatriculaForm();
     } catch (error) {
@@ -377,12 +539,20 @@ const CursosMatriculas = () => {
     try {
       const matricula = matriculas.find(item => item._id === matriculaId);
       const nuevoEstado = !matricula.estado;
-      await axios.put(`${API_URL}/matriculas/${matriculaId}`, { ...matricula, estado: nuevoEstado });
+      
+      // Solo enviar el campo estado para permitir la actualización cuando hay una venta asociada
+      // Asegurarse de que el estado sea un booleano
+      await axios.put(`${API_URL}/matriculas/${matriculaId}`, { estado: Boolean(nuevoEstado) });
+      
       showSuccess(`Estado de la matrícula ${matricula.nombre} ${nuevoEstado ? 'activada' : 'desactivada'} exitosamente`);
       fetchMatriculas(); // Recargar la lista de matrículas
     } catch (error) {
-      showError('Error al cambiar el estado de la matrícula');
-      console.error('Error:', error);
+      console.error('Error al cambiar el estado de la matrícula:', error);
+      if (error.response) {
+        showError(`Error al cambiar el estado de la matrícula: ${error.response.data?.message || error.message}`);
+      } else {
+        showError('Error al cambiar el estado de la matrícula');
+      }
     }
   };
 

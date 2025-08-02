@@ -17,6 +17,7 @@ import {
   Typography,
   Autocomplete,
   InputAdornment,
+  Alert,
 } from "@mui/material"
 import { useAlertVentas } from '../context/AlertVentasContext'
 import axios from 'axios';
@@ -30,16 +31,18 @@ const VentaCursosFormNew = ({ open, onClose, onSubmit }) => {
   const { showError, showSuccess } = useAlertVentas();
   // Estados para el formulario
   const [formData, setFormData] = useState({
-    beneficiarioId: null,
-    cursoId: null,
+    beneficiarioId: '',
+    cursoId: '',
     numero_de_clases: '',
     ciclo: 1,
     tipo: 'curso',
-    fechaInicio: null,
+    fechaInicio: new Date(),
     fechaFin: null,
     estado: 'vigente',
     valor_total: 0,
-    motivoAnulacion: null
+    motivoAnulacion: '',
+    metodoPago: 'Efectivo', // Valor predeterminado para metodoPago
+    numeroTransaccion: ''
   });
 
   // Estados para datos relacionados
@@ -47,7 +50,7 @@ const VentaCursosFormNew = ({ open, onClose, onSubmit }) => {
   const [cursos, setCursos] = useState([]);
   const [clienteInfo, setClienteInfo] = useState(null);
   const [valorPorHora, setValorPorHora] = useState(0);
-  const [alert, setAlert] = useState({ show: false, message: '', severity: 'error' });
+  const [nextConsecutivo, setNextConsecutivo] = useState(null);
 
   // Cargar beneficiarios filtrados
 
@@ -85,11 +88,23 @@ const VentaCursosFormNew = ({ open, onClose, onSubmit }) => {
     }
   };
 
+  // Obtener el siguiente consecutivo
+  const loadNextConsecutivo = async () => {
+    try {
+      const response = await axios.get('http://localhost:3000/api/ventas/next-consecutivo');
+      setNextConsecutivo(response.data.nextConsecutivo);
+    } catch (error) {
+      console.error('Error al cargar siguiente consecutivo:', error);
+      showError('Error al obtener consecutivo');
+    }
+  };
+
   // Efecto para cargar datos iniciales
   useEffect(() => {
     if (open) {
       loadBeneficiarios();
       loadCursos('');
+      loadNextConsecutivo();
     }
   }, [open]);
 
@@ -106,12 +121,15 @@ const VentaCursosFormNew = ({ open, onClose, onSubmit }) => {
         fechaFin: null,
         estado: 'vigente',
         valor_total: 0,
-        motivoAnulacion: null
+        motivoAnulacion: null,
+        metodoPago: 'Efectivo', // Valor predeterminado para metodoPago
+        numeroTransaccion: ''
       });
       setBeneficiarios([]);
       setCursos([]);
       setClienteInfo(null);
       setValorPorHora(0);
+      setNextConsecutivo(null);
     }
   }, [open]);
 
@@ -181,6 +199,10 @@ const VentaCursosFormNew = ({ open, onClose, onSubmit }) => {
       showError('Debe seleccionar una fecha de inicio');
       return false;
     }
+    if (!formData.metodoPago) {
+      showError('Debe seleccionar un método de pago');
+      return false;
+    }
     return true;
   };
 
@@ -191,11 +213,20 @@ const VentaCursosFormNew = ({ open, onClose, onSubmit }) => {
     // Generar datos para enviar al backend
     const dataToSend = {
       ...formData,
-      codigoVenta: formData.codigoVenta && formData.codigoVenta.trim() !== '' ? formData.codigoVenta : `AUTO-${Date.now()}`,
-      consecutivo: formData.consecutivo && formData.consecutivo.trim() !== '' ? Number(formData.consecutivo) : Date.now(), // Convertir a número
-      valor_total: formData.numero_de_clases * valorPorHora, // Cálculo automático
-      fechaFin: addMonths(formData.fechaInicio, 1) // Fecha fin calculada automáticamente
+      numero_de_clases: parseInt(formData.numero_de_clases, 10), // int
+      ciclo: formData.ciclo ? parseInt(formData.ciclo, 10) : null, // int o null
+      codigoVenta: nextConsecutivo ? `CU-${String(nextConsecutivo).padStart(4, '0')}` : `AUTO-${Date.now()}`,
+      consecutivo: nextConsecutivo || 1, // Usar el consecutivo del contador
+      valor_total: Number(formData.numero_de_clases) * valorPorHora,
+      fechaInicio: formData.fechaInicio ? new Date(formData.fechaInicio) : undefined, // Date JS
+      fechaFin: formData.fechaFin ? new Date(formData.fechaFin) : undefined, // Date JS
+      metodoPago: formData.metodoPago || 'Efectivo',
+      numeroTransaccion: formData.numeroTransaccion
     };
+    // Eliminar motivoAnulacion si es null o vacío
+    if (!formData.motivoAnulacion) {
+      delete dataToSend.motivoAnulacion;
+    }
 
     console.log('Datos enviados al servidor:', dataToSend);
 
@@ -219,11 +250,6 @@ const VentaCursosFormNew = ({ open, onClose, onSubmit }) => {
       <DialogTitle>Crear Venta de Curso</DialogTitle>
       <DialogContent>
         <Box sx={{ mt: 2 }}>
-          {alert.show && (
-            <Alert severity={alert.severity} sx={{ mb: 2 }}>
-              {alert.message}
-            </Alert>
-          )}
           <Grid container spacing={2}>
             <Grid item xs={12} md={6}>
               <Autocomplete
@@ -231,6 +257,8 @@ const VentaCursosFormNew = ({ open, onClose, onSubmit }) => {
                 getOptionLabel={(option) => `${option.nombre} ${option.apellido}`}
                 onChange={handleBeneficiarioChange}
                 onInputChange={(event, value) => loadBeneficiarios(value)}
+                isOptionEqualToValue={(option, value) => option._id === value._id}
+                getOptionKey={(option) => option._id}
                 renderInput={(params) => (
                   <TextField
                     {...params}
@@ -256,6 +284,8 @@ const VentaCursosFormNew = ({ open, onClose, onSubmit }) => {
                 getOptionLabel={(option) => option.nombre}
                 onChange={handleCursoChange}
                 onInputChange={(event, value) => loadCursos(value)}
+                isOptionEqualToValue={(option, value) => option._id === value._id}
+                getOptionKey={(option) => option._id}
                 renderInput={(params) => (
                   <TextField
                     {...params}
@@ -340,6 +370,36 @@ const VentaCursosFormNew = ({ open, onClose, onSubmit }) => {
                 />
               </LocalizationProvider>
             </Grid>
+
+            <Grid item xs={12} md={6}>
+              <FormControl fullWidth size="small">
+                <InputLabel>Método de Pago</InputLabel>
+                <Select
+                  value={formData.metodoPago || 'Efectivo'}
+                  label="Método de Pago"
+                  onChange={(e) => setFormData(prev => ({ ...prev, metodoPago: e.target.value }))}
+                >
+                  <MenuItem value="Tarjeta">Tarjeta</MenuItem>
+                  <MenuItem value="Transferencia">Transferencia</MenuItem>
+                  <MenuItem value="Efectivo">Efectivo</MenuItem>
+                  <MenuItem value="PSE">PSE</MenuItem>
+                  <MenuItem value="Nequi">Nequi</MenuItem>
+                  <MenuItem value="Daviplata">Daviplata</MenuItem>
+                </Select>
+              </FormControl>
+            </Grid>
+
+            <Grid item xs={12} md={6}>
+              <TextField
+                label="Número de Transacción"
+                value={formData.numeroTransaccion}
+                onChange={(e) => setFormData(prev => ({ ...prev, numeroTransaccion: e.target.value }))}
+                size="small"
+                fullWidth
+                placeholder="Ingrese el número de transacción"
+              />
+            </Grid>
+
           </Grid>
         </Box>
       </DialogContent>

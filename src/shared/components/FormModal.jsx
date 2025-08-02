@@ -341,8 +341,8 @@ export const FormModal = ({
                   maxLength: field.maxLength || undefined,
                 },
                 sx: {
-                  borderRadius: "8px",
-                },
+                    borderRadius: "8px",
+                  },
               }}
             />
           </Box>
@@ -435,11 +435,28 @@ export const FormModal = ({
               multiline={field.multiline}
               rows={field.rows || 1}
               disabled={field.disabled}
+              sx={{
+                ...(field.sx || {}),
+                '& .MuiInputBase-root': field.multiline ? {
+                  height: 'auto !important',
+                  '& textarea': {
+                    whiteSpace: 'normal',
+                    height: 'auto !important',
+                    minHeight: `${field.rows * 24}px !important`
+                  },
+                  '& .MuiInputBase-input::placeholder': {
+                    whiteSpace: 'normal',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis'
+                  }
+                } : {}
+              }}
               InputProps={{
                 inputProps: {
                   min: field.min,
                   max: field.max,
                   maxLength: field.maxLength || undefined,
+                  style: {}
                 },
                 sx: {
                   borderRadius: "8px",
@@ -518,7 +535,10 @@ export const FormModal = ({
             '& .MuiTextField-root': {
               '& .MuiInputBase-root': {
                 height: '30px',
-                fontSize: '0.75rem'
+                fontSize: '0.75rem',
+                '&.MuiInputBase-multiline': {
+                  height: 'auto !important'
+                }
               }
             },
             '& .MuiSelect-select': {

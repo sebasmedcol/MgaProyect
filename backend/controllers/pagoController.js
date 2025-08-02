@@ -17,13 +17,9 @@ const pagoController = {
         const pagoObj = pago.toObject();
         return {
           _id: pagoObj._id,
-          fechaPago: pagoObj.fechaPago,
           metodoPago: pagoObj.metodoPago,
-          estado: pagoObj.estado,
           createdAt: pagoObj.createdAt,
           updatedAt: pagoObj.updatedAt,
-          valor_total: pagoObj.valor_total || 0,
-          valorTotal: pagoObj.valor_total || 0,
           ventas: pagoObj.ventas ? {
             _id: pagoObj.ventas._id,
             valor_total: pagoObj.ventas.valor_total || 0,
@@ -36,9 +32,7 @@ const pagoController = {
               telefono: pagoObj.ventas.beneficiarioId.telefono,
               clienteId: pagoObj.ventas.beneficiarioId.clienteId
             } : null
-          } : null,
-          porcentajePagado: pagoObj.ventas?.valor_total ? 
-            Math.round((pagoObj.valor_total / pagoObj.ventas.valor_total) * 100) : 0
+          } : null
         };
       });
 
@@ -100,8 +94,12 @@ const pagoController = {
 
   async createPago(req, res) {
     try {
-      const nuevoPago = new Pago(req.body);
+      // Validar que solo se incluyan los campos permitidos
+      const { metodoPago, ventas } = req.body;
+      const nuevoPago = new Pago({ metodoPago, ventas });
+      
       await nuevoPago.save();
+      
       const pagoCompleto = await Pago.findById(nuevoPago._id)
         .populate({
           path: 'ventas',
@@ -126,9 +124,16 @@ const pagoController = {
 
   async updatePago(req, res) {
     try {
+      // Filtrar solo los campos permitidos para actualización
+      const { metodoPago, ventas } = req.body;
+      const updateData = {};
+      
+      if (metodoPago !== undefined) updateData.metodoPago = metodoPago;
+      if (ventas !== undefined) updateData.ventas = ventas;
+
       const pago = await Pago.findByIdAndUpdate(
         req.params.id,
-        req.body,
+        updateData,
         { new: true, runValidators: true }
       );
 

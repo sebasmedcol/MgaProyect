@@ -56,17 +56,19 @@ export const VentaCursosProvider = ({ children }) => {
   };
 
   const formatVentaParaTabla = (venta) => {
+    const fechaFin = new Date(venta.fechaFin);
+    const fechaActual = new Date();
     let estado = venta.estado?.toLowerCase();
-    // Mapear los estados correctamente
+
+    // Determinar el estado basado en las reglas de negocio
     if (estado === 'anulada') {
       estado = 'anulada';
-    } else if (estado === 'vencida') {
+    } else if (fechaActual > fechaFin) {
       estado = 'vencida';
-    } else if (estado === 'vigente') {
-      estado = 'vigente';
     } else {
-      estado = 'vigente'; // fallback
+      estado = 'vigente';
     }
+
     return {
       id: venta.codigoVenta,
       beneficiario: venta.beneficiarioId ? `${venta.beneficiarioId.nombre} ${venta.beneficiarioId.apellido}` : 'No especificado',
@@ -75,8 +77,7 @@ export const VentaCursosProvider = ({ children }) => {
       ciclo: venta.ciclo,
       clases: venta.numero_de_clases,
       valorTotal: venta.valor_total,
-      estado,
-      motivoAnulacion: venta.motivoAnulacion
+      estado
     };
   };
 

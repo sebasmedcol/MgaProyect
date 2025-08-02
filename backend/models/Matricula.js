@@ -1,12 +1,8 @@
 const mongoose = require('mongoose');
 
 const matriculaSchema = new mongoose.Schema({
-  fechaInicio: {
-    type: Date,
-    required: true
-  },
-  fechaFin: {
-    type: Date,
+  nombre: {
+    type: String,
     required: true
   },
   valorMatricula: {

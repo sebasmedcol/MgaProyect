@@ -38,19 +38,18 @@ const statusConfig = {
 
   // Estados de matrícula
   cancelado: { icon: <Cancel />, label: "Cancelado", color: "error" },
-  activo: { icon: <CheckCircle />, label: "Activo", color: "success" }, // First definition
   por_terminar: { icon: <Pending />, label: "Por Terminar", color: "warning" },
-  vencida: { icon: <Stop />, label: "Vencida", color: "default" },
+  vencida: { icon: <Stop />, label: "Vencida", color: "warning" },
   anulada: { icon: <Cancel />, label: "Anulada", color: "error" },
 
-  // Estados de cursos
+  // Estados de cursos y ventas
   pagado: { icon: <CheckCircle />, label: "Pagado", color: "success" },
   no_pagado: { icon: <Cancel />, label: "No Pagado", color: "error" },
   vigente: { icon: <CheckCircle />, label: "Vigente", color: "success" },
 }
 
 export const StatusButton = ({ status, onAction, actionLabel, active }) => {
-  // Si recibe la prop 'active', usar la configuración original
+  // Si recibe la prop 'active', usar la configuración para estados activo/inactivo
   if (active !== undefined) {
     return (
       <Chip
@@ -68,7 +67,7 @@ export const StatusButton = ({ status, onAction, actionLabel, active }) => {
     status = status ? "activo" : "inactivo"
   }
 
-  const config = statusConfig[status] || statusConfig.inactivo
+  const config = statusConfig[status?.toLowerCase()] || statusConfig.inactivo
 
   return (
     <Chip

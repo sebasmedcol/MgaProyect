@@ -73,9 +73,11 @@ const Login = () => {
           let dashboardPath = '/dashboard'; // Por defecto para administradores
           
           if (userRole === 'profesor') {
-            dashboardPath = '/dashboard-profesor';
+            dashboardPath = '/servicios-musicales/programacion-profesores'; // Redirección a programación de profesores
           } else if (userRole === 'beneficiario') {
             dashboardPath = '/dashboard-beneficiario';
+          } else if (userRole === 'cliente') {
+            dashboardPath = '/venta-servicios/beneficiarios'; // Redirección a beneficiarios para clientes
           }
           
           navigate(dashboardPath);
